@@ -8,6 +8,15 @@ build/
 SDK/CHeaders/
 SDK/Libraries/
 
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Generated weather data
+*.wxgrid
+weather.*.json
+
 # IDE / editor
 .vscode/
 .idea/

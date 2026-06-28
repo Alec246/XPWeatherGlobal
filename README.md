@@ -1,92 +1,144 @@
-# HelloXPlane — X-Plane 12 SDK starter plugin
+# ECMWF Live Weather for X-Plane 12
 
-A minimal, heavily-commented X-Plane 12 plugin you can read top to bottom to
-learn the SDK, then extend. It touches the core APIs every plugin uses.
+Inject real **ECMWF Open Data** forecasts into X-Plane 12's weather engine at the
+full resolution the SDK exposes — vertical profiles of wind, temperature and
+dewpoint, cloud layers, surface pressure/precip and sea state — across a grid of
+sample points and airports around the aircraft.
 
-## What it does
+ECMWF Open Data is free IFS forecast data (0.25°), licensed **CC-BY-4.0**:
+<https://www.ecmwf.int/en/forecasts/datasets/open-data>
 
-When loaded into X-Plane it:
+> Requires **X-Plane 12.1.0+**. The weather-set API (`XPLMSetWeatherAtLocation`/
+> `…AtAirport`) lives at the SDK's `XPLM420` feature level and is documented by
+> Laminar as *experimental*; this plugin uses it as intended (main thread,
+> pre-flight loop).
 
-- Adds a **HelloXPlane → Toggle logging** item under the Plugins menu.
-- Reads two datarefs (`sim/time/total_running_time_sec`, `sim/time/paused`).
-- Runs a **flight loop** once per second; when logging is on it writes the
-  current sim time to `Log.txt`.
-- Logs the aircraft-loaded message as an example of message handling.
+## How it works
 
-## The SDK in one screen
+```
+ECMWF Open Data (GRIB2)
+        │  ecmwf-opendata download
+        ▼
+tools/wxfetch  (Python sidecar)
+   download → cfgrib decode → sample grid → write weather.wxgrid (binary)
+        │
+        ▼
+ECMWFWeather.xpl  (C plugin)
+   background thread: run sidecar, wait              ← slow work off main thread
+   main-thread pre-flight loop:                      ← XPLMSetWeather* is main-thread only
+       XPLMBeginWeatherUpdate
+         XPLMSetWeatherAtLocation × grid points
+         XPLMSetWeatherAtAirport × airports in area
+       XPLMEndWeatherUpdate
+```
 
-An X-Plane plugin is a native shared library (`.xpl`) that exports five C entry
-points. X-Plane calls them over the plugin's lifetime:
+The split is deliberate: network + GRIB decoding are slow and run on a worker
+thread (`src/downloader.c`); the actual injection runs on X-Plane's main thread
+from the flight loop, which the weather API requires.
 
-| Entry point             | When it's called                        | Use it for                          |
-|-------------------------|-----------------------------------------|-------------------------------------|
-| `XPluginStart`          | Once, at load                           | name/sig/desc, one-time setup, menus |
-| `XPluginEnable`         | Each time the plugin is enabled         | resolve datarefs, start flight loops |
-| `XPluginDisable`        | Each time it's disabled                 | stop periodic work                   |
-| `XPluginStop`           | Once, at unload                         | release everything                   |
-| `XPluginReceiveMessage` | On sim/plugin messages                  | react to events (plane loaded, etc.) |
+### Data mapping (ECMWF → `XPLMWeatherInfo_t`)
 
-The functionality is split across **XPLM modules** (headers in
-`SDK/CHeaders/XPLM/`). The most common ones:
+| X-Plane field                     | Source                                            |
+|-----------------------------------|---------------------------------------------------|
+| 13 `wind_layers`                  | `u`/`v` at the 13 pressure levels; `alt` from `gh`|
+| 13 `temp_layers` / `dewp_layers`  | `t` + `r` (Magnus dewpoint), **interpolated** onto `sim/weather/region/atmosphere_alt_levels_m` |
+| `pressure_sl`, 2 m `temperature`/`dewpoint` | `msl`, `2t`, `2d`                       |
+| `precip_rate`                     | `tp`                                              |
+| 3 `cloud_layers`                  | `lcc`/`mcc`/`hcc` mapped to low/mid/high bands    |
+| `wave_height`/`wave_dir`/`wave_length` | `swh`/`mwd`/`mwp` (wave stream)              |
 
-- **XPLMDataAccess** — read/write the sim's state via *datarefs* (typed,
-  string-named values). The backbone of most plugins.
-- **XPLMProcessing** — *flight loops*: callbacks scheduled on the sim clock.
-- **XPLMDisplay** — drawing and window/input handling.
-- **XPLMGraphics** — OpenGL state, coordinate transforms, texture binding.
-- **XPLMMenus** — add menus and items.
-- **XPLMUtilities** — `XPLMDebugString` (Log.txt), commands, paths, sim version.
-- **XPLMCamera**, **XPLMNavigation**, **XPLMScenery**, **XPLMPlugin**, plus the
-  **Widgets** UI toolkit.
+Pressure levels are `[1000, 925, 850, 700, 600, 500, 400, 300, 250, 200, 150,
+100, 50]` hPa — exactly the 13 the SDK provides. `visibility` and `cloud_type`
+have no direct open-data equivalent and are approximated/defaulted (see *Caveats*).
 
-X-Plane 12-era modules worth knowing (all present in SDK 4.4.0):
+## Repository layout
 
-- **XPLMInstance** — efficient instanced drawing of `.obj` models (register
-  once, X-Plane draws them; replaces per-frame manual OpenGL drawing).
-- **XPLMMap** — add your own layers to X-Plane's maps with icons/labels.
-- **XPLMSound** — play in-memory audio buffers through X-Plane's FMOD system.
-- **XPLMWeather** — read the X-Plane 12 enhanced weather system.
+```
+src/                 C plugin
+  plugin.c             entry points, menu, flight loop, orchestration
+  wxgrid.{c,h}         .wxgrid binary reader (format spec in the header)
+  weather_apply.{c,h}  map a grid -> XPLMWeatherInfo_t and call the SDK
+  downloader.{c,h}     cross-platform async spawn of the sidecar
+tools/wxfetch/       Python sidecar (download + decode + write .wxgrid)
+  download.py decode.py grid.py writer.py __main__.py
+  tests/             grid-math unit tests + C round-trip test
+CMakeLists.txt       fat-plugin build (win/mac/lin, XPLM420)
+SDK/                 drop the X-Plane SDK here (gitignored; see SDK/README.md)
+```
 
-Two compile-time choices matter:
+## Build the plugin
 
-- **Platform macro** — exactly one of `APL` / `IBM` / `LIN` is `1`.
-- **Feature macros** — `XPLM200`/`210`/`300`/`301`/`303`/`400`/`410`/`420` opt
-  into newer API levels. `XPLM400` covers all of X-Plane 12; `XPLM410`/`420`
-  add features from later XP12.1+ point releases (this SDK, 4.4.0, ships them).
-  This starter builds at `XPLM400` for broad XP12 compatibility — bump the
-  macros in `CMakeLists.txt` if you need newer calls.
-
-## Build
-
-You need the X-Plane SDK in `./SDK` first — see [`SDK/README.md`](SDK/README.md).
+Put the X-Plane SDK in `./SDK` (see [`SDK/README.md`](SDK/README.md)), then:
 
 ```sh
 cmake -B build -S .
 cmake --build build
 ```
 
-Output: `build/HelloXPlane/64/<platform>.xpl`. Copy the `HelloXPlane/` folder
-into `<X-Plane 12>/Resources/plugins/` and launch the sim. Watch `Log.txt` for
-the `HelloXPlane:` lines.
+Output: `build/ECMWFWeather/64/<platform>.xpl`.
 
-> Verified: this builds cleanly against X-Plane SDK **4.4.0** and produces a
-> valid Linux `.xpl` that exports the five `XPlugin*` entry points with the
-> XPLM symbols left undefined (X-Plane resolves them at load).
+## Install
 
-## Layout
+1. Copy the built folder to `…/X-Plane 12/Resources/plugins/ECMWFWeather/`
+   (so the `.xpl` sits at `ECMWFWeather/64/<platform>.xpl`).
+2. Copy the sidecar next to it: `ECMWFWeather/tools/wxfetch/`.
+3. On the sim machine, install the Python deps:
+   ```sh
+   pip install -r tools/wxfetch/requirements.txt
+   ```
+4. (Optional) create `ECMWFWeather/wxweather.ini` to override defaults:
+   ```ini
+   python=/usr/bin/python3
+   pkg_parent=/full/path/to/ECMWFWeather/tools
+   ```
+   By default the plugin runs `python3` (`python` on Windows) with
+   `PYTHONPATH` set to `<plugin>/tools`.
 
+## Use
+
+In X-Plane: **Plugins → ECMWF Weather**
+- **Enable injection** — turns the system on and triggers an immediate fetch.
+- **Auto-refresh** — re-fetch every 30 min or after the aircraft moves ~120 NM.
+- **Refresh now** — force a fetch/apply.
+- **Log status** — write current state to `Log.txt`.
+
+All activity is logged to `Log.txt` with the `ECMWFWx:` prefix.
+
+### Sidecar by hand / offline test
+
+```sh
+# real data:
+python -m wxfetch --lat 47.5 --lon -122.3 --radius-nm 250 --grid 9x9 \
+    --out weather.wxgrid --dump-json weather.json
+
+# no network — write a physically-plausible ISA grid to test the inject path:
+python -m wxfetch --lat 47.5 --lon -122.3 --synthetic --out weather.wxgrid
 ```
-.
-├── CMakeLists.txt      cross-platform build (win/mac/lin fat plugin)
-├── src/plugin.c        the plugin — start here
-├── SDK/                download the X-Plane SDK into here (gitignored)
-└── README.md
+
+## Tests / verification
+
+Sandbox-verifiable (no sim, no network):
+
+```sh
+cmake --build build                                   # plugin compiles at XPLM420
+python tools/wxfetch/tests/test_grid_math.py          # met math + sampling
+python tools/wxfetch/tests/test_writer_roundtrip.py   # Python writer <-> C reader
 ```
 
-## Next steps to learn more
+In the sim (full path): install as above, enable injection, and confirm winds
+aloft / temperatures / clouds change to match a `--dump-json` of the same cycle;
+watch `Log.txt` for `applied N points …`.
 
-- Register your own **command** (`XPLMCreateCommand` + handler) and bind it.
-- Publish a **custom dataref** other plugins/aircraft can read.
-- Draw a **window** with `XPLMCreateWindowEx` (XPLM300+).
-- Explore **XPLMNavigation** to query the nav database.
-- Draw a 3-D model with **XPLMInstance** instead of manual OpenGL.
+## Caveats
+
+- **Experimental SDK API.** Laminar may change weather-engine behaviour; values
+  you read back will not exactly equal values you set (the engine blends and
+  ages reports).
+- **Real-weather competition.** `XPLMSetWeatherAtAirport` overrides downloaded
+  METARs, but if X-Plane's own real-weather download is on it may still feed
+  records. If injected weather looks diluted, set the sim's weather source to
+  manual/preset.
+- **Approximations.** `visibility` (defaulted to good VMC) and `cloud_type`
+  (coarse low/mid/high enum) are not in ECMWF open data. Turbulence/gust are not
+  modelled. Wave length is derived from wave period.
+- The SDK headers/libraries and generated `*.wxgrid` files are gitignored.

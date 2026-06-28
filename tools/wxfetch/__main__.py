@@ -1,0 +1,77 @@
+"""wxfetch CLI: download ECMWF Open Data and write a .wxgrid for the plugin.
+
+    python -m wxfetch --lat 47.5 --lon -122.3 --radius-nm 250 --grid 9x9 \
+        --out /path/to/weather.wxgrid [--step 0] [--dump-json out.json]
+
+Exit code 0 on success, non-zero on failure (the plugin's downloader treats a
+non-zero exit as "no data this cycle").
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import tempfile
+from dataclasses import asdict
+
+from . import __version__
+from .writer import Grid, write_grid
+
+
+def _parse_grid(s: str):
+    try:
+        w, h = s.lower().split("x")
+        return int(w), int(h)
+    except Exception:
+        raise argparse.ArgumentTypeError("grid must look like WxH, e.g. 9x9")
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(prog="wxfetch", description=__doc__)
+    ap.add_argument("--lat", type=float, required=True)
+    ap.add_argument("--lon", type=float, required=True)
+    ap.add_argument("--radius-nm", type=float, default=250.0)
+    ap.add_argument("--grid", type=_parse_grid, default=(9, 9))
+    ap.add_argument("--out", required=True, help="output .wxgrid path")
+    ap.add_argument("--step", type=int, default=0, help="forecast step (hours)")
+    ap.add_argument("--source", default="ecmwf", help="ecmwf-opendata source")
+    ap.add_argument("--synthetic", action="store_true",
+                    help="skip download; write an ISA test grid (offline testing)")
+    ap.add_argument("--dump-json", default=None, help="also write a JSON debug dump")
+    ap.add_argument("--version", action="version", version=f"wxfetch {__version__}")
+    args = ap.parse_args(argv)
+
+    gw, gh = args.grid
+
+    try:
+        if args.synthetic:
+            from .grid import build_synthetic_grid
+            grid: Grid = build_synthetic_grid(args.lat, args.lon, args.radius_nm, gw, gh)
+            write_grid(grid, args.out)
+        else:
+            # Imported here so --help / --synthetic work without GRIB libs installed.
+            from .download import retrieve_all
+            from .decode import build_fields
+            from .grid import build_grid
+            with tempfile.TemporaryDirectory(prefix="wxfetch_") as tmp:
+                paths = retrieve_all(tmp, step=args.step, source=args.source)
+                fields = build_fields([paths.get("pl"), paths.get("sfc"), paths.get("wave")])
+                grid = build_grid(fields, args.lat, args.lon, args.radius_nm, gw, gh)
+                write_grid(grid, args.out)
+    except Exception as exc:  # noqa: BLE001
+        print(f"wxfetch: ERROR {exc}", file=sys.stderr)
+        return 1
+
+    print(f"wxfetch: wrote {args.out} ({gw}x{gh} grid)")
+    if args.dump_json:
+        with open(args.dump_json, "w") as fh:
+            json.dump({"header": {k: getattr(grid, k) for k in
+                                  ("grid_w", "grid_h", "lat0", "lon0", "dlat", "dlon",
+                                   "gen_unixtime")},
+                       "points": [asdict(p) for p in grid.points]}, fh, indent=2)
+        print(f"wxfetch: wrote debug dump {args.dump_json}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

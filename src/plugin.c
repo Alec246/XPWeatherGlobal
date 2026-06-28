@@ -1,217 +1,352 @@
 /*
- * HelloXPlane - A minimal X-Plane 12 plugin starter.
+ * X-Plane 12 ECMWF live-weather injector.
  *
- * This file demonstrates the core building blocks of every X-Plane plugin:
- *   1. The five required entry points (XPluginStart/Stop/Enable/Disable/
- *      ReceiveMessage).
- *   2. Reading and writing the simulator's state through datarefs
- *      (XPLMDataAccess).
- *   3. Doing periodic work on the sim's clock with a flight loop
- *      (XPLMProcessing).
- *   4. Adding a menu to X-Plane's plugin menu (XPLMMenus).
- *   5. Writing to X-Plane's Log.txt (XPLMUtilities) for debugging.
+ * Pulls ECMWF Open Data forecasts (via the tools/wxfetch Python sidecar) and
+ * injects them into X-Plane 12's weather engine at full resolution using the
+ * XPLM420 weather-set API.
  *
- * It is intentionally small and heavily commented so it can be read top to
- * bottom as a learning reference.
+ * Threading model:
+ *   - A background thread (downloader.c) runs the sidecar and parses nothing;
+ *     it just produces the weather.wxgrid file.
+ *   - This file's flight-loop callback runs on the MAIN thread: it loads the
+ *     grid and calls the XPLMSetWeather* API, which is main-thread-only.
+ *
+ * See README.md for the data pipeline and setup.
  */
-
-#include <string.h>
 #include <stdio.h>
+#include <string.h>
+#include <math.h>
+
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
 
 #include "XPLMDataAccess.h"
-#include "XPLMDisplay.h"
 #include "XPLMMenus.h"
-#include "XPLMPlugin.h"     /* XPLM_MSG_* inter-plugin/sim message constants */
+#include "XPLMPlugin.h"
 #include "XPLMProcessing.h"
 #include "XPLMUtilities.h"
 
+#include "wxgrid.h"
+#include "weather_apply.h"
+#include "downloader.h"
+
 /* ------------------------------------------------------------------------- */
-/* Globals                                                                   */
+/* Configuration / state                                                     */
 /* ------------------------------------------------------------------------- */
 
-/* Datarefs are looked up once (by string name) and then accessed by the
- * returned opaque handle. Looking them up every frame would be wasteful, so
- * we cache the handles in XPluginEnable. */
-static XPLMDataRef g_sim_time_ref   = NULL; /* sim/time/total_running_time_sec (float, read-only) */
-static XPLMDataRef g_paused_ref     = NULL; /* sim/time/paused                 (int,   read-only) */
+#define WX_AREA_RADIUS_NM   250.0f   /* half-extent of the fetched area        */
+#define WX_GRID_N           9        /* 9x9 sample grid (maximum-fidelity)     */
+#define WX_REFRESH_SECS     1800.0f  /* auto-refresh cadence                   */
+#define WX_MOVE_REFRESH_NM  120.0f   /* re-fetch after moving this far         */
+#define WX_LOOP_SECS        5.0f     /* flight-loop tick                       */
 
-/* Our flight-loop callback identifier (XPLM210+ style). */
-static XPLMFlightLoopID g_loop_id   = NULL;
+static XPLMFlightLoopID g_loop = NULL;
+static XPLMMenuID       g_menu = NULL;
+static int              g_menu_container = -1;
 
-/* Menu plumbing. */
-static int          g_menu_container_idx = -1;
-static XPLMMenuID   g_menu_id            = NULL;
+static XPLMDataRef      g_lat_ref = NULL;
+static XPLMDataRef      g_lon_ref = NULL;
 
-/* A tiny bit of plugin state toggled from the menu. */
-static int          g_logging_enabled    = 0;
+static int   g_enabled       = 0;   /* injection on?                          */
+static int   g_auto          = 1;   /* auto-refresh on?                       */
+static int   g_force_refresh = 0;   /* manual "refresh now" pending           */
+static int   g_first_apply   = 1;   /* next apply should snap immediately      */
+
+static wx_grid_t        g_grid;         /* last loaded grid (may be empty)    */
+static int              g_have_grid = 0;
+static wx_apply_config_t g_apply_cfg;
+
+static char  g_out_path[1024];
+static char  g_python[1024];
+static char  g_pkg_parent[1024];
+
+static float  g_last_req_time = -1e9f;
+static double g_last_req_lat = 0, g_last_req_lon = 0;
+static int    g_pending_apply = 0;  /* a fresh file is waiting to be applied   */
+
+/* Menu item indices for check marks. */
+static int g_mi_enable = -1, g_mi_auto = -1;
 
 /* ------------------------------------------------------------------------- */
 /* Helpers                                                                   */
 /* ------------------------------------------------------------------------- */
 
-/* Convenience wrapper around XPLMDebugString that adds our plugin prefix and
- * a newline, the way X-Plane plugins conventionally tag their Log.txt output. */
 static void Log(const char *msg)
 {
     char buf[512];
-    snprintf(buf, sizeof(buf), "HelloXPlane: %s\n", msg);
+    snprintf(buf, sizeof(buf), "ECMWFWx: %s\n", msg);
     XPLMDebugString(buf);
 }
 
-/* ------------------------------------------------------------------------- */
-/* Flight loop                                                               */
-/* ------------------------------------------------------------------------- */
-
-/*
- * Flight-loop callbacks run on X-Plane's main thread, in sync with the sim.
- * The return value controls when we are next called:
- *   > 0  -> call me again in this many seconds
- *   < 0  -> call me again in this many flight loops (frames)
- *   = 0  -> stop calling me
- *
- * Here we ask to be called once per second and, if logging is on, report the
- * current sim time.
- */
-static float FlightLoopCallback(float inElapsedSinceLastCall,
-                                float inElapsedTimeSinceLastFlightLoop,
-                                int   inCounter,
-                                void *inRefcon)
+/* Rough great-circle distance in NM (equirectangular approximation). */
+static double dist_nm(double lat1, double lon1, double lat2, double lon2)
 {
-    (void)inElapsedSinceLastCall;
-    (void)inElapsedTimeSinceLastFlightLoop;
-    (void)inCounter;
-    (void)inRefcon;
+    const double R_NM = 3440.065;
+    double dlat = (lat2 - lat1) * M_PI / 180.0;
+    double mlat = (lat1 + lat2) * 0.5 * M_PI / 180.0;
+    double dlon = (lon2 - lon1) * M_PI / 180.0 * cos(mlat);
+    double a = dlat * dlat + dlon * dlon;
+    return R_NM * sqrt(a);
+}
 
-    if (g_logging_enabled && g_sim_time_ref != NULL)
-    {
-        float t      = XPLMGetDataf(g_sim_time_ref);
-        int   paused = (g_paused_ref != NULL) ? XPLMGetDatai(g_paused_ref) : 0;
+/* Derive the plugin's own directory from its .xpl path (".../Name/64/lin.xpl"
+ * -> ".../Name"). Writes into dir (size cap). */
+static void plugin_dir(char *dir, size_t cap)
+{
+    char path[512] = {0};
+    XPLMGetPluginInfo(XPLMGetMyID(), NULL, path, NULL, NULL);
+    /* strip filename */
+    for (int pass = 0; pass < 2; ++pass) {
+        char *slash = NULL;
+        for (char *p = path; *p; ++p) if (*p == '/' || *p == '\\') slash = p;
+        if (slash) *slash = 0;   /* drop last component (file, then "64") */
+    }
+    strncpy(dir, path, cap - 1);
+    dir[cap - 1] = 0;
+}
 
-        char buf[128];
-        snprintf(buf, sizeof(buf), "t=%.1fs paused=%d", t, paused);
-        Log(buf);
+/* Optional override file "<plugin>/wxweather.ini" with lines:
+ *   python=/usr/bin/python3
+ *   pkg_parent=/path/that/contains/wxfetch
+ * Anything unset keeps the computed default. */
+static void read_overrides(const char *dir)
+{
+    char ini[1100];
+    snprintf(ini, sizeof(ini), "%s/wxweather.ini", dir);
+    FILE *f = fopen(ini, "r");
+    if (!f) return;
+    char line[1100];
+    while (fgets(line, sizeof(line), f)) {
+        char *eq = strchr(line, '=');
+        if (!eq) continue;
+        *eq = 0;
+        char *key = line, *val = eq + 1;
+        size_t vl = strlen(val);
+        while (vl && (val[vl-1] == '\n' || val[vl-1] == '\r' || val[vl-1] == ' ')) val[--vl] = 0;
+        if (strcmp(key, "python") == 0)          { strncpy(g_python, val, sizeof(g_python)-1); }
+        else if (strcmp(key, "pkg_parent") == 0) { strncpy(g_pkg_parent, val, sizeof(g_pkg_parent)-1); }
+    }
+    fclose(f);
+    Log("loaded wxweather.ini overrides");
+}
+
+static void configure_paths(void)
+{
+    char dir[512];
+    plugin_dir(dir, sizeof(dir));
+
+    snprintf(g_out_path, sizeof(g_out_path), "%s/weather.wxgrid", dir);
+    snprintf(g_pkg_parent, sizeof(g_pkg_parent), "%s/tools", dir);
+#if IBM
+    strncpy(g_python, "python", sizeof(g_python) - 1);
+#else
+    strncpy(g_python, "python3", sizeof(g_python) - 1);
+#endif
+    read_overrides(dir);
+
+    wx_dl_config_t dc;
+    memset(&dc, 0, sizeof(dc));
+    strncpy(dc.python,     g_python,     sizeof(dc.python) - 1);
+    strncpy(dc.pkg_parent, g_pkg_parent, sizeof(dc.pkg_parent) - 1);
+    strncpy(dc.out_path,   g_out_path,   sizeof(dc.out_path) - 1);
+    dc.use_module = 1;
+    dc.grid_w = WX_GRID_N;
+    dc.grid_h = WX_GRID_N;
+    dc.radius_nm = WX_AREA_RADIUS_NM;
+    wx_dl_init(&dc);
+}
+
+/* Load the freshly produced file and push it to the sim. */
+static void load_and_apply(void)
+{
+    wx_grid_t fresh;
+    int rc = wxgrid_load(g_out_path, &fresh);
+    if (rc != WXGRID_OK) {
+        char b[256];
+        snprintf(b, sizeof(b), "load failed: %s", wxgrid_strerror(rc));
+        Log(b);
+        return;
     }
 
-    return 1.0f; /* seconds until next call */
+    /* swap in the new grid */
+    if (g_have_grid) wxgrid_free(&g_grid);
+    g_grid = fresh;
+    g_have_grid = 1;
+
+    /* per-point effect radius from grid spacing so samples blend */
+    float spacing_nm = fabsf(g_grid.dlat) * 60.0f;
+    g_apply_cfg.radius_nm = spacing_nm > 0 ? fmaxf(30.0f, spacing_nm * 0.75f) : 35.0f;
+
+    int calls = weather_apply_grid(&g_grid, &g_apply_cfg, g_first_apply);
+    if (calls < 0) {
+        Log("XPLMSetWeather* unavailable - build/run needs X-Plane 12.1.0+ (XPLM420)");
+    } else {
+        char b[256];
+        snprintf(b, sizeof(b), "applied %d points (%dx%d grid), radius %.0f NM, immediate=%d",
+                 calls, g_grid.grid_w, g_grid.grid_h, g_apply_cfg.radius_nm, g_first_apply);
+        Log(b);
+        g_first_apply = 0;
+    }
+}
+
+static void kick_download(double lat, double lon, const char *why)
+{
+    if (wx_dl_request(lat, lon) == 0) {
+        g_last_req_time = XPLMGetElapsedTime();
+        g_last_req_lat = lat; g_last_req_lon = lon;
+        char b[256];
+        snprintf(b, sizeof(b), "fetching ECMWF for %.3f,%.3f (%s)", lat, lon, why);
+        Log(b);
+    }
+}
+
+/* ------------------------------------------------------------------------- */
+/* Flight loop (main thread)                                                 */
+/* ------------------------------------------------------------------------- */
+
+static float loop_cb(float a, float b, int c, void *r)
+{
+    (void)a; (void)b; (void)c; (void)r;
+    if (!g_enabled) return WX_LOOP_SECS;
+
+    /* 1. consume a finished download */
+    char msg[256];
+    wx_dl_status_t st = wx_dl_poll(msg, sizeof(msg));
+    if (st == WX_DL_DONE_OK) {
+        Log("download complete");
+        g_pending_apply = 1;
+    } else if (st == WX_DL_DONE_ERR) {
+        char x[300]; snprintf(x, sizeof(x), "download failed: %s", msg); Log(x);
+    }
+
+    /* 2. apply pending data on the main thread */
+    if (g_pending_apply) {
+        g_pending_apply = 0;
+        load_and_apply();
+    }
+
+    /* 3. decide whether to fetch */
+    if (wx_dl_busy()) return WX_LOOP_SECS;
+
+    double lat = XPLMGetDatad(g_lat_ref);
+    double lon = XPLMGetDatad(g_lon_ref);
+    float  now = XPLMGetElapsedTime();
+
+    if (g_force_refresh) {
+        g_force_refresh = 0;
+        g_first_apply = 1;             /* manual refresh snaps immediately */
+        kick_download(lat, lon, "manual");
+    } else if (g_auto) {
+        int never = (g_last_req_time < -1e8f);
+        int stale = (now - g_last_req_time) > WX_REFRESH_SECS;
+        int moved = dist_nm(lat, lon, g_last_req_lat, g_last_req_lon) > WX_MOVE_REFRESH_NM;
+        if (never || stale || moved)
+            kick_download(lat, lon, never ? "initial" : (moved ? "moved" : "stale"));
+    }
+
+    return WX_LOOP_SECS;
 }
 
 /* ------------------------------------------------------------------------- */
 /* Menu                                                                      */
 /* ------------------------------------------------------------------------- */
 
-/* Each menu item carries a void* "refcon" we choose at creation time; the
- * handler switches on it to know which item was picked. */
-static void MenuHandler(void *inMenuRef, void *inItemRef)
+static void refresh_menu_checks(void)
 {
-    (void)inMenuRef;
+    if (g_mi_enable >= 0)
+        XPLMCheckMenuItem(g_menu, g_mi_enable, g_enabled ? xplm_Menu_Checked : xplm_Menu_Unchecked);
+    if (g_mi_auto >= 0)
+        XPLMCheckMenuItem(g_menu, g_mi_auto, g_auto ? xplm_Menu_Checked : xplm_Menu_Unchecked);
+}
 
-    if (strcmp((const char *)inItemRef, "toggle_logging") == 0)
-    {
-        g_logging_enabled = !g_logging_enabled;
-        Log(g_logging_enabled ? "logging enabled" : "logging disabled");
+static void menu_cb(void *mref, void *iref)
+{
+    (void)mref;
+    const char *id = (const char *)iref;
+    if (strcmp(id, "enable") == 0) {
+        g_enabled = !g_enabled;
+        Log(g_enabled ? "injection ENABLED" : "injection DISABLED");
+        if (g_enabled) g_force_refresh = 1;   /* fetch right away */
+    } else if (strcmp(id, "auto") == 0) {
+        g_auto = !g_auto;
+        Log(g_auto ? "auto-refresh ON" : "auto-refresh OFF");
+    } else if (strcmp(id, "refresh") == 0) {
+        if (!g_enabled) { g_enabled = 1; Log("injection ENABLED (via refresh)"); }
+        g_force_refresh = 1;
+        Log("manual refresh requested");
+    } else if (strcmp(id, "status") == 0) {
+        char b[256];
+        snprintf(b, sizeof(b),
+                 "status: enabled=%d auto=%d busy=%d have_grid=%d python=%.160s",
+                 g_enabled, g_auto, wx_dl_busy(), g_have_grid, g_python);
+        Log(b);
     }
+    refresh_menu_checks();
 }
 
 /* ------------------------------------------------------------------------- */
-/* Required plugin entry points                                              */
+/* Plugin entry points                                                       */
 /* ------------------------------------------------------------------------- */
 
-/*
- * XPluginStart is called once when the plugin is loaded. Fill in the name,
- * signature, and description (these show up in the Plugin Admin), and do any
- * one-time setup that does NOT depend on the plugin being enabled.
- *
- * Return 1 on success; return 0 to tell X-Plane to unload the plugin.
- */
 PLUGIN_API int XPluginStart(char *outName, char *outSig, char *outDesc)
 {
-    /* A reverse-DNS-ish signature must be globally unique across all plugins. */
-    strcpy(outName, "HelloXPlane");
-    strcpy(outSig,  "com.example.helloxplane");
-    strcpy(outDesc, "Minimal X-Plane 12 SDK starter: dataref + flight loop + menu.");
+    strcpy(outName, "ECMWF Live Weather");
+    strcpy(outSig,  "com.example.ecmwfwx");
+    strcpy(outDesc, "Injects ECMWF Open Data forecasts into X-Plane 12 weather (XPLM420).");
 
-    /* Create our submenu hanging off the main Plugins menu. */
-    g_menu_container_idx = XPLMAppendMenuItem(
-        XPLMFindPluginsMenu(), "HelloXPlane", NULL, 0);
+    memset(&g_grid, 0, sizeof(g_grid));
+    wx_apply_default_config(&g_apply_cfg);
 
-    g_menu_id = XPLMCreateMenu(
-        "HelloXPlane", XPLMFindPluginsMenu(), g_menu_container_idx,
-        MenuHandler, NULL);
-
-    XPLMAppendMenuItem(g_menu_id, "Toggle logging", (void *)"toggle_logging", 0);
+    g_menu_container = XPLMAppendMenuItem(XPLMFindPluginsMenu(), "ECMWF Weather", NULL, 0);
+    g_menu = XPLMCreateMenu("ECMWF Weather", XPLMFindPluginsMenu(), g_menu_container, menu_cb, NULL);
+    g_mi_enable = XPLMAppendMenuItem(g_menu, "Enable injection", (void *)"enable", 0);
+    g_mi_auto   = XPLMAppendMenuItem(g_menu, "Auto-refresh",     (void *)"auto",   0);
+    XPLMAppendMenuItem(g_menu, "Refresh now", (void *)"refresh", 0);
+    XPLMAppendMenuItem(g_menu, "Log status",  (void *)"status",  0);
 
     Log("XPluginStart");
     return 1;
 }
 
-/*
- * XPluginStop is called once when the plugin is unloaded. Release everything
- * created in XPluginStart. (Datarefs you only *read* don't need releasing;
- * flight loops, menus, custom datarefs/commands you registered do.)
- */
 PLUGIN_API void XPluginStop(void)
 {
-    if (g_menu_id != NULL)
-    {
-        XPLMDestroyMenu(g_menu_id);
-        g_menu_id = NULL;
-    }
+    if (g_menu) { XPLMDestroyMenu(g_menu); g_menu = NULL; }
+    wx_dl_shutdown();
+    if (g_have_grid) { wxgrid_free(&g_grid); g_have_grid = 0; }
     Log("XPluginStop");
 }
 
-/*
- * XPluginEnable is called every time the plugin is enabled (at startup, and
- * again if the user toggles it in Plugin Admin). This is the right place to
- * resolve datarefs and start flight loops, since the sim is fully up.
- *
- * Return 1 to accept being enabled; 0 to refuse.
- */
 PLUGIN_API int XPluginEnable(void)
 {
-    g_sim_time_ref = XPLMFindDataRef("sim/time/total_running_time_sec");
-    g_paused_ref   = XPLMFindDataRef("sim/time/paused");
+    g_lat_ref = XPLMFindDataRef("sim/flightmodel/position/latitude");
+    g_lon_ref = XPLMFindDataRef("sim/flightmodel/position/longitude");
 
-    /* Create and start a flight loop (XPLM210+ API). */
-    XPLMCreateFlightLoop_t params;
-    memset(&params, 0, sizeof(params));
-    params.structSize   = sizeof(params);
-    params.phase        = xplm_FlightLoop_Phase_AfterFlightModel;
-    params.callbackFunc = FlightLoopCallback;
-    params.refcon       = NULL;
+    configure_paths();
+    refresh_menu_checks();
 
-    g_loop_id = XPLMCreateFlightLoop(&params);
-    XPLMScheduleFlightLoop(g_loop_id, 1.0f, 1 /* relative to now */);
+    XPLMCreateFlightLoop_t p;
+    memset(&p, 0, sizeof(p));
+    p.structSize   = sizeof(p);
+    p.phase        = xplm_FlightLoop_Phase_BeforeFlightModel;
+    p.callbackFunc = loop_cb;
+    g_loop = XPLMCreateFlightLoop(&p);
+    XPLMScheduleFlightLoop(g_loop, WX_LOOP_SECS, 1);
 
     Log("XPluginEnable");
     return 1;
 }
 
-/*
- * XPluginDisable is the mirror of XPluginEnable. Stop periodic work here so a
- * disabled plugin is truly idle.
- */
 PLUGIN_API void XPluginDisable(void)
 {
-    if (g_loop_id != NULL)
-    {
-        XPLMDestroyFlightLoop(g_loop_id);
-        g_loop_id = NULL;
-    }
+    if (g_loop) { XPLMDestroyFlightLoop(g_loop); g_loop = NULL; }
+    wx_dl_shutdown();
     Log("XPluginDisable");
 }
 
-/*
- * XPluginReceiveMessage delivers inter-plugin and sim-to-plugin messages
- * (e.g. XPLM_MSG_PLANE_LOADED, XPLM_MSG_AIRPORT_LOADED). We ignore them here
- * but log the aircraft-loaded event as an example.
- */
-PLUGIN_API void XPluginReceiveMessage(XPLMPluginID inFrom,
-                                      int          inMsg,
-                                      void        *inParam)
+PLUGIN_API void XPluginReceiveMessage(XPLMPluginID from, int msg, void *param)
 {
-    (void)inFrom;
-    (void)inParam;
-
-    if (inMsg == XPLM_MSG_PLANE_LOADED)
-        Log("user aircraft loaded");
+    (void)from; (void)param;
+    if (msg == XPLM_MSG_PLANE_LOADED && g_enabled)
+        g_force_refresh = 1;   /* refresh for the new flight */
 }

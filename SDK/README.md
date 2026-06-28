@@ -31,7 +31,7 @@ so you download it and unzip it here.
    cmake --build build
    ```
 
-   The plugin is written to `build/HelloXPlane/64/<platform>.xpl`.
+   The plugin is written to `build/ECMWFWeather/64/<platform>.xpl`.
 
 > This starter was last verified against X-Plane SDK **4.4.0** (XPLM420-capable;
 > the build defaults to the XPLM400 feature set for broad XP12 compatibility).
