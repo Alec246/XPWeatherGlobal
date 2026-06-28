@@ -61,13 +61,14 @@ static char  g_out_path[1024];
 static char  g_log_path[1024];
 static char  g_python[1024];
 static char  g_pkg_parent[1024];
+static char  g_cloud_source[16] = "ecmwf";  /* "ecmwf" or "icon" */
 
 static float  g_last_req_time = -1e9f;
 static double g_last_req_lat = 0, g_last_req_lon = 0;
 static int    g_pending_apply = 0;  /* a fresh file is waiting to be applied   */
 
 /* Menu item indices for check marks. */
-static int g_mi_enable = -1, g_mi_auto = -1;
+static int g_mi_enable = -1, g_mi_auto = -1, g_mi_icon = -1;
 
 /* ------------------------------------------------------------------------- */
 /* Helpers                                                                   */
@@ -127,10 +128,16 @@ static void read_overrides(const char *dir)
         while (vl && (val[vl-1] == '\n' || val[vl-1] == '\r' || val[vl-1] == ' ')) val[--vl] = 0;
         if (strcmp(key, "python") == 0)          { strncpy(g_python, val, sizeof(g_python)-1); }
         else if (strcmp(key, "pkg_parent") == 0) { strncpy(g_pkg_parent, val, sizeof(g_pkg_parent)-1); }
+        else if (strcmp(key, "cloud_source") == 0) {
+            if (strcmp(val, "icon") == 0 || strcmp(val, "ecmwf") == 0)
+                strncpy(g_cloud_source, val, sizeof(g_cloud_source)-1);
+        }
     }
     fclose(f);
     Log("loaded wxweather.ini overrides");
 }
+
+static void push_dl_config(void);
 
 static void configure_paths(void)
 {
@@ -146,13 +153,21 @@ static void configure_paths(void)
     strncpy(g_python, "python3", sizeof(g_python) - 1);
 #endif
     read_overrides(dir);
+    push_dl_config();
+}
 
+/* Build the downloader config from the current globals and (re)initialise it.
+ * Separate from read_overrides so a menu toggle can change e.g. cloud source
+ * without re-reading wxweather.ini. */
+static void push_dl_config(void)
+{
     wx_dl_config_t dc;
     memset(&dc, 0, sizeof(dc));
-    strncpy(dc.python,     g_python,     sizeof(dc.python) - 1);
-    strncpy(dc.pkg_parent, g_pkg_parent, sizeof(dc.pkg_parent) - 1);
-    strncpy(dc.out_path,   g_out_path,   sizeof(dc.out_path) - 1);
-    strncpy(dc.log_path,   g_log_path,   sizeof(dc.log_path) - 1);
+    strncpy(dc.python,       g_python,       sizeof(dc.python) - 1);
+    strncpy(dc.pkg_parent,   g_pkg_parent,   sizeof(dc.pkg_parent) - 1);
+    strncpy(dc.out_path,     g_out_path,     sizeof(dc.out_path) - 1);
+    strncpy(dc.log_path,     g_log_path,     sizeof(dc.log_path) - 1);
+    strncpy(dc.cloud_source, g_cloud_source, sizeof(dc.cloud_source) - 1);
     dc.use_module = 1;
     dc.grid_w = WX_GRID_N;
     dc.grid_h = WX_GRID_N;
@@ -284,6 +299,10 @@ static void refresh_menu_checks(void)
         XPLMCheckMenuItem(g_menu, g_mi_enable, g_enabled ? xplm_Menu_Checked : xplm_Menu_Unchecked);
     if (g_mi_auto >= 0)
         XPLMCheckMenuItem(g_menu, g_mi_auto, g_auto ? xplm_Menu_Checked : xplm_Menu_Unchecked);
+    if (g_mi_icon >= 0)
+        XPLMCheckMenuItem(g_menu, g_mi_icon,
+                          strcmp(g_cloud_source, "icon") == 0 ? xplm_Menu_Checked
+                                                              : xplm_Menu_Unchecked);
 }
 
 static void menu_cb(void *mref, void *iref)
@@ -297,6 +316,13 @@ static void menu_cb(void *mref, void *iref)
     } else if (strcmp(id, "auto") == 0) {
         g_auto = !g_auto;
         Log(g_auto ? "auto-refresh ON" : "auto-refresh OFF");
+    } else if (strcmp(id, "icon") == 0) {
+        int icon = strcmp(g_cloud_source, "icon") == 0;
+        strncpy(g_cloud_source, icon ? "ecmwf" : "icon", sizeof(g_cloud_source) - 1);
+        g_cloud_source[sizeof(g_cloud_source) - 1] = 0;
+        push_dl_config();
+        Log(icon ? "cloud source: ECMWF" : "cloud source: ICON (DWD)");
+        if (g_enabled) g_force_refresh = 1;
     } else if (strcmp(id, "refresh") == 0) {
         if (!g_enabled) { g_enabled = 1; Log("injection ENABLED (via refresh)"); }
         g_force_refresh = 1;
@@ -304,8 +330,8 @@ static void menu_cb(void *mref, void *iref)
     } else if (strcmp(id, "status") == 0) {
         char b[256];
         snprintf(b, sizeof(b),
-                 "status: enabled=%d auto=%d busy=%d have_grid=%d python=%.160s",
-                 g_enabled, g_auto, wx_dl_busy(), g_have_grid, g_python);
+                 "status: enabled=%d auto=%d clouds=%s busy=%d have_grid=%d python=%.140s",
+                 g_enabled, g_auto, g_cloud_source, wx_dl_busy(), g_have_grid, g_python);
         Log(b);
     }
     refresh_menu_checks();
@@ -328,6 +354,7 @@ PLUGIN_API int XPluginStart(char *outName, char *outSig, char *outDesc)
     g_menu = XPLMCreateMenu("ECMWF Weather", XPLMFindPluginsMenu(), g_menu_container, menu_cb, NULL);
     g_mi_enable = XPLMAppendMenuItem(g_menu, "Enable injection", (void *)"enable", 0);
     g_mi_auto   = XPLMAppendMenuItem(g_menu, "Auto-refresh",     (void *)"auto",   0);
+    g_mi_icon   = XPLMAppendMenuItem(g_menu, "Clouds from ICON (DWD)", (void *)"icon", 0);
     XPLMAppendMenuItem(g_menu, "Refresh now", (void *)"refresh", 0);
     XPLMAppendMenuItem(g_menu, "Log status",  (void *)"status",  0);
 

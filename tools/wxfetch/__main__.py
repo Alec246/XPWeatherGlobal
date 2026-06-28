@@ -35,6 +35,9 @@ def main(argv=None) -> int:
     ap.add_argument("--out", required=True, help="output .wxgrid path")
     ap.add_argument("--step", type=int, default=0, help="forecast step (hours)")
     ap.add_argument("--source", default="ecmwf", help="ecmwf-opendata source")
+    ap.add_argument("--cloud-source", choices=["ecmwf", "icon"], default="ecmwf",
+                    help="where clouds come from: ECMWF lcc/mcc/hcc, or DWD ICON "
+                         "(higher-res cover + real ceiling)")
     ap.add_argument("--synthetic", action="store_true",
                     help="skip download; write an ISA test grid (offline testing)")
     ap.add_argument("--dump-json", default=None, help="also write a JSON debug dump")
@@ -57,6 +60,11 @@ def main(argv=None) -> int:
                 paths = retrieve_all(tmp, step=args.step, source=args.source)
                 fields = build_fields([paths.get("pl"), paths.get("sfc"), paths.get("wave")])
                 grid = build_grid(fields, args.lat, args.lon, args.radius_nm, gw, gh)
+                if args.cloud_source == "icon":
+                    from .icon import download_icon_clouds, IconClouds, apply_icon_clouds
+                    icon_paths = download_icon_clouds(tmp, step=args.step)
+                    icon = IconClouds.from_paths(icon_paths)
+                    apply_icon_clouds(grid, icon)
                 write_grid(grid, args.out)
     except Exception as exc:  # noqa: BLE001
         print(f"wxfetch: ERROR {exc}", file=sys.stderr)

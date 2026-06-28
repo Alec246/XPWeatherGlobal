@@ -104,6 +104,10 @@ static int run_sidecar(double lat, double lon, char *err, size_t errlen)
     win_append_quoted(cmd, sizeof(cmd), "--radius-nm"); win_append_quoted(cmd, sizeof(cmd), s_rad);
     win_append_quoted(cmd, sizeof(cmd), "--grid");      win_append_quoted(cmd, sizeof(cmd), s_grid);
     win_append_quoted(cmd, sizeof(cmd), "--out");       win_append_quoted(cmd, sizeof(cmd), g_cfg.out_path);
+    if (g_cfg.cloud_source[0]) {
+        win_append_quoted(cmd, sizeof(cmd), "--cloud-source");
+        win_append_quoted(cmd, sizeof(cmd), g_cfg.cloud_source);
+    }
 
     if (g_cfg.use_module && g_cfg.pkg_parent[0])
         SetEnvironmentVariableA("PYTHONPATH", g_cfg.pkg_parent);
@@ -180,7 +184,7 @@ static int run_sidecar(double lat, double lon, char *err, size_t errlen)
     char s_lat[32], s_lon[32], s_rad[32], s_grid[32];
     format_args(lat, lon, s_lat, s_lon, s_rad, s_grid, sizeof(s_lat));
 
-    char *argv[16]; int a = 0;
+    char *argv[20]; int a = 0;
     argv[a++] = g_cfg.python;
     if (g_cfg.use_module) { argv[a++] = (char *)"-m"; argv[a++] = (char *)"wxfetch"; }
     argv[a++] = (char *)"--lat";       argv[a++] = s_lat;
@@ -188,6 +192,10 @@ static int run_sidecar(double lat, double lon, char *err, size_t errlen)
     argv[a++] = (char *)"--radius-nm"; argv[a++] = s_rad;
     argv[a++] = (char *)"--grid";      argv[a++] = s_grid;
     argv[a++] = (char *)"--out";       argv[a++] = g_cfg.out_path;
+    if (g_cfg.cloud_source[0]) {
+        argv[a++] = (char *)"--cloud-source";
+        argv[a++] = g_cfg.cloud_source;
+    }
     argv[a]   = NULL;
 
     char **env = build_child_env();

@@ -35,6 +35,8 @@ typedef struct {
     int   use_module;
     int   grid_w, grid_h;
     float radius_nm;
+    /* "ecmwf" or "icon"; passed to the sidecar as --cloud-source. Empty = omit. */
+    char  cloud_source[16];
 } wx_dl_config_t;
 
 /* Store configuration (copied). Call once before requests. */

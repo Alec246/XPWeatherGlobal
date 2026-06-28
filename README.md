@@ -51,6 +51,22 @@ Pressure levels are `[1000, 925, 850, 700, 600, 500, 400, 300, 250, 200, 150,
 100, 50]` hPa — exactly the 13 the SDK provides. `visibility` and `cloud_type`
 have no direct open-data equivalent and are approximated/defaulted (see *Caveats*).
 
+### Cloud source (ECMWF or ICON)
+
+Clouds are the weakest part of ECMWF Open Data (only low/mid/high cover, no base/
+top). You can instead take clouds from **DWD ICON global** (~13 km, CC-BY) while
+keeping ECMWF for winds/temps:
+
+| `--cloud-source` | Fields used | Notes |
+|------------------|-------------|-------|
+| `ecmwf` (default)| `lcc`/`mcc`/`hcc` | conventional altitude bands |
+| `icon`           | `CLCL`/`CLCM`/`CLCH` + `CEILING` | higher-res cover; real low-cloud base from the ceiling |
+
+ICON ships on an **icosahedral** (unstructured) grid, so the sidecar also fetches
+DWD's time-invariant `CLAT`/`CLON` coordinate fields and does nearest-neighbour
+sampling. Selecting ICON needs outbound access to `opendata.dwd.de` from the sim
+machine. Toggle it in the menu or set `cloud_source=icon` in `wxweather.ini`.
+
 ## Repository layout
 
 ```
@@ -90,6 +106,7 @@ Output: `build/ECMWFWeather/64/<platform>.xpl`.
    ```ini
    python=/usr/bin/python3
    pkg_parent=/full/path/to/ECMWFWeather/tools
+   cloud_source=icon
    ```
    By default the plugin runs `python3` (`python` on Windows) with
    `PYTHONPATH` set to `<plugin>/tools`.
@@ -99,6 +116,7 @@ Output: `build/ECMWFWeather/64/<platform>.xpl`.
 In X-Plane: **Plugins → ECMWF Weather**
 - **Enable injection** — turns the system on and triggers an immediate fetch.
 - **Auto-refresh** — re-fetch every 30 min or after the aircraft moves ~120 NM.
+- **Clouds from ICON (DWD)** — toggle clouds between ECMWF and DWD ICON.
 - **Refresh now** — force a fetch/apply.
 - **Log status** — write current state to `Log.txt`.
 
@@ -110,6 +128,9 @@ All activity is logged to `Log.txt` with the `ECMWFWx:` prefix.
 # real data:
 python -m wxfetch --lat 47.5 --lon -122.3 --radius-nm 250 --grid 9x9 \
     --out weather.wxgrid --dump-json weather.json
+
+# clouds from DWD ICON instead of ECMWF:
+python -m wxfetch --lat 47.5 --lon -122.3 --cloud-source icon --out weather.wxgrid
 
 # no network — write a physically-plausible ISA grid to test the inject path:
 python -m wxfetch --lat 47.5 --lon -122.3 --synthetic --out weather.wxgrid
@@ -141,4 +162,7 @@ watch `Log.txt` for `applied N points …`.
 - **Approximations.** `visibility` (defaulted to good VMC) and `cloud_type`
   (coarse low/mid/high enum) are not in ECMWF open data. Turbulence/gust are not
   modelled. Wave length is derived from wave period.
+- **ICON clouds** use the single-level `CLCL/CLCM/CLCH` cover (+ `CEILING` for
+  the low base); full 3-D model-level cloud (`CLC`) is out of scope — it is ~90
+  levels of 2.95M points per refresh, impractical for a moving aircraft.
 - The SDK headers/libraries and generated `*.wxgrid` files are gitignored.
