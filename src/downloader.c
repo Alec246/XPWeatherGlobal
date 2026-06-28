@@ -22,6 +22,7 @@
 #include <spawn.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#include <fcntl.h>
 #if APL
 #include <crt_externs.h>
 #define WX_ENVIRON (*_NSGetEnviron())
@@ -111,8 +112,25 @@ static int run_sidecar(double lat, double lon, char *err, size_t errlen)
     si.dwFlags = STARTF_USESHOWWINDOW; si.wShowWindow = SW_HIDE;
     PROCESS_INFORMATION pi; ZeroMemory(&pi, sizeof(pi));
 
-    if (!CreateProcessA(NULL, cmd, NULL, NULL, FALSE,
-                        CREATE_NO_WINDOW, NULL, NULL, &si, &pi)) {
+    /* redirect child stdout+stderr to the log file so failures are visible */
+    HANDLE hlog = INVALID_HANDLE_VALUE;
+    BOOL inherit = FALSE;
+    if (g_cfg.log_path[0]) {
+        SECURITY_ATTRIBUTES sa; ZeroMemory(&sa, sizeof(sa));
+        sa.nLength = sizeof(sa); sa.bInheritHandle = TRUE;
+        hlog = CreateFileA(g_cfg.log_path, GENERIC_WRITE, FILE_SHARE_READ, &sa,
+                           CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+        if (hlog != INVALID_HANDLE_VALUE) {
+            si.dwFlags |= STARTF_USESTDHANDLES;
+            si.hStdOutput = hlog; si.hStdError = hlog;
+            inherit = TRUE;
+        }
+    }
+
+    BOOL ok = CreateProcessA(NULL, cmd, NULL, NULL, inherit,
+                             CREATE_NO_WINDOW, NULL, NULL, &si, &pi);
+    if (hlog != INVALID_HANDLE_VALUE) CloseHandle(hlog);
+    if (!ok) {
         snprintf(err, errlen, "CreateProcess failed (%lu)", (unsigned long)GetLastError());
         return -1;
     }
@@ -174,8 +192,18 @@ static int run_sidecar(double lat, double lon, char *err, size_t errlen)
 
     char **env = build_child_env();
 
+    /* redirect child stdout+stderr to the log file so failures are visible */
+    posix_spawn_file_actions_t fa;
+    posix_spawn_file_actions_init(&fa);
+    if (g_cfg.log_path[0]) {
+        posix_spawn_file_actions_addopen(&fa, 1, g_cfg.log_path,
+                                         O_WRONLY | O_CREAT | O_TRUNC, 0644);
+        posix_spawn_file_actions_adddup2(&fa, 1, 2);
+    }
+
     pid_t pid;
-    int rc = posix_spawnp(&pid, g_cfg.python, NULL, NULL, argv, env);
+    int rc = posix_spawnp(&pid, g_cfg.python, &fa, NULL, argv, env);
+    posix_spawn_file_actions_destroy(&fa);
     if (env != WX_ENVIRON) free(env);
     if (rc != 0) { snprintf(err, errlen, "spawn failed: %s", strerror(rc)); return -1; }
 

@@ -58,6 +58,7 @@ static int              g_have_grid = 0;
 static wx_apply_config_t g_apply_cfg;
 
 static char  g_out_path[1024];
+static char  g_log_path[1024];
 static char  g_python[1024];
 static char  g_pkg_parent[1024];
 
@@ -137,6 +138,7 @@ static void configure_paths(void)
     plugin_dir(dir, sizeof(dir));
 
     snprintf(g_out_path, sizeof(g_out_path), "%s/weather.wxgrid", dir);
+    snprintf(g_log_path, sizeof(g_log_path), "%s/wxfetch.log", dir);
     snprintf(g_pkg_parent, sizeof(g_pkg_parent), "%s/tools", dir);
 #if IBM
     strncpy(g_python, "python", sizeof(g_python) - 1);
@@ -150,6 +152,7 @@ static void configure_paths(void)
     strncpy(dc.python,     g_python,     sizeof(dc.python) - 1);
     strncpy(dc.pkg_parent, g_pkg_parent, sizeof(dc.pkg_parent) - 1);
     strncpy(dc.out_path,   g_out_path,   sizeof(dc.out_path) - 1);
+    strncpy(dc.log_path,   g_log_path,   sizeof(dc.log_path) - 1);
     dc.use_module = 1;
     dc.grid_w = WX_GRID_N;
     dc.grid_h = WX_GRID_N;
@@ -190,6 +193,28 @@ static void load_and_apply(void)
     }
 }
 
+/* Echo the last part of the sidecar log into Log.txt so Python errors are
+ * visible without leaving the sim. */
+static void log_sidecar_tail(void)
+{
+    FILE *f = fopen(g_log_path, "rb");
+    if (!f) { Log("(no wxfetch.log produced)"); return; }
+    char buf[1024];
+    long start = 0;
+    if (fseek(f, 0, SEEK_END) == 0) {
+        long sz = ftell(f);
+        if (sz > (long)sizeof(buf) - 1) start = sz - (long)sizeof(buf) + 1;
+    }
+    fseek(f, start, SEEK_SET);
+    size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+    fclose(f);
+    buf[n] = 0;
+    Log("---- wxfetch.log (tail) ----");
+    XPLMDebugString(buf);
+    if (n && buf[n - 1] != '\n') XPLMDebugString("\n");
+    Log("---- end wxfetch.log ----");
+}
+
 static void kick_download(double lat, double lon, const char *why)
 {
     if (wx_dl_request(lat, lon) == 0) {
@@ -218,6 +243,7 @@ static float loop_cb(float a, float b, int c, void *r)
         g_pending_apply = 1;
     } else if (st == WX_DL_DONE_ERR) {
         char x[300]; snprintf(x, sizeof(x), "download failed: %s", msg); Log(x);
+        log_sidecar_tail();
     }
 
     /* 2. apply pending data on the main thread */

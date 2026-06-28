@@ -28,6 +28,9 @@ typedef struct {
     char  pkg_parent[1024];
     /* Where the sidecar writes weather.wxgrid (also read back by the plugin). */
     char  out_path[1024];
+    /* The sidecar's stdout+stderr are redirected here (truncated each run) so
+     * failures are visible. Empty string disables the redirect. */
+    char  log_path[1024];
     /* 1: invoke `python -m wxfetch ...`; 0: invoke `python` as a frozen exe. */
     int   use_module;
     int   grid_w, grid_h;
