@@ -1,0 +1,15 @@
+# Build output
+build/
+*.xpl
+*.o
+*.obj
+
+# X-Plane SDK (download separately; see SDK/README.md)
+SDK/CHeaders/
+SDK/Libraries/
+
+# IDE / editor
+.vscode/
+.idea/
+*.swp
+.DS_Store
