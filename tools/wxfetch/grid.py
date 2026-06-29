@@ -119,6 +119,14 @@ class Fields:
 # --------------------------------------------------------------------------- #
 # Build the output grid
 # --------------------------------------------------------------------------- #
+# Standard-atmosphere geopotential height (m) for each PRESSURE_LEVELS_HPA entry,
+# used as a fallback altitude when the geopotential-height field gh is missing so
+# wind/temperature layers still apply at roughly the right altitude.
+STD_ALT_M = [110, 762, 1457, 3012, 4206, 5574, 7185, 9164,
+             10363, 11784, 13608, 16180, 20576]
+assert len(STD_ALT_M) == len(PRESSURE_LEVELS_HPA)
+
+
 def _k_to_c(k: float) -> float:
     return WX_UNDEF if k is None or k != k or k == WX_UNDEF else k - 273.15
 
@@ -149,7 +157,9 @@ def build_point(fields: Fields, lat: float, lon: float) -> Point:
         r = fields.sample_level("r", lev, lat, lon)
         u = fields.sample_level("u", lev, lat, lon)
         v = fields.sample_level("v", lev, lat, lon)
-        L.alt_m = gh
+        # Fall back to a standard-atmosphere altitude if gh is unavailable, so a
+        # layer with real winds isn't dropped just because its height is missing.
+        L.alt_m = gh if gh != WX_UNDEF else float(STD_ALT_M[idx])
         L.temp_c = _k_to_c(t)
         if t != WX_UNDEF and r != WX_UNDEF:
             L.dewp_c = dewpoint_c(t - 273.15, r)
@@ -192,11 +202,6 @@ def build_grid(fields: Fields, center_lat: float, center_lon: float,
                 dlat=dlat, dlon=dlon, points=points)
 
 
-# Approximate ISA geopotential heights (m) for the 13 pressure levels.
-_ISA_ALT_M = [110, 762, 1457, 3012, 4206, 5574, 7185, 9164,
-              10363, 11784, 13608, 16180, 20576]
-
-
 def build_synthetic_grid(center_lat: float, center_lon: float,
                          radius_nm: float, grid_w: int, grid_h: int) -> Grid:
     """Produce a self-consistent ISA-like grid (no network) for offline testing
@@ -224,7 +229,7 @@ def build_synthetic_grid(center_lat: float, center_lon: float,
             p.wave_height_m = 1.0
             p.wave_dir_deg = 270.0
             p.wave_length_m = 60.0
-            for idx, alt in enumerate(_ISA_ALT_M):
+            for idx, alt in enumerate(STD_ALT_M):
                 t = max(-56.5, 15.0 - 6.5 * (alt / 1000.0))
                 # westerly jet, strongest near ~10 km
                 spd = 10.0 + 60.0 * math.exp(-((alt - 10363.0) / 4000.0) ** 2)

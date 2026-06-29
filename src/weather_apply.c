@@ -26,7 +26,7 @@ void wx_apply_default_config(wx_apply_config_t *cfg)
 {
     if (!cfg) return;
     cfg->radius_nm     = 35.0f;   /* slightly over the 30 NM default so samples overlap */
-    cfg->max_alt_ft    = 60000.0f;/* let winds/temps aloft apply up to ~FL600           */
+    cfg->max_alt_ft    = 70000.0f;/* cover all 13 levels (50 hPa ~ 67,500 ft)           */
     cfg->set_airports  = 1;
     cfg->max_airports  = 64;
     cfg->default_vis_m = 40000.0f;/* ~good VMC when the grid carries no visibility       */
