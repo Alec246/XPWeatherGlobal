@@ -105,6 +105,10 @@ static int run_sidecar(double lat, double lon, char *err, size_t errlen)
     win_append_quoted(cmd, sizeof(cmd), "--radius-nm"); win_append_quoted(cmd, sizeof(cmd), s_rad);
     win_append_quoted(cmd, sizeof(cmd), "--grid");      win_append_quoted(cmd, sizeof(cmd), s_grid);
     win_append_quoted(cmd, sizeof(cmd), "--out");       win_append_quoted(cmd, sizeof(cmd), g_cfg.out_path);
+    if (g_cfg.model[0]) {
+        win_append_quoted(cmd, sizeof(cmd), "--model");
+        win_append_quoted(cmd, sizeof(cmd), g_cfg.model);
+    }
     if (g_cfg.res_deg > 0.0f) {
         win_append_quoted(cmd, sizeof(cmd), "--res-deg");
         win_append_quoted(cmd, sizeof(cmd), s_res);
@@ -197,6 +201,9 @@ static int run_sidecar(double lat, double lon, char *err, size_t errlen)
     argv[a++] = (char *)"--radius-nm"; argv[a++] = s_rad;
     argv[a++] = (char *)"--grid";      argv[a++] = s_grid;
     argv[a++] = (char *)"--out";       argv[a++] = g_cfg.out_path;
+    if (g_cfg.model[0]) {
+        argv[a++] = (char *)"--model"; argv[a++] = g_cfg.model;
+    }
     if (g_cfg.res_deg > 0.0f) {
         argv[a++] = (char *)"--res-deg"; argv[a++] = s_res;
     }

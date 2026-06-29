@@ -108,7 +108,7 @@ say "Writing wxweather.ini ..."
 cat > "$DEST/wxweather.ini" <<EOF
 python=$DEST/venv/bin/python3
 pkg_parent=$DEST/tools
-cloud_source=ecmwf
+model=gfs
 grid_res_deg=0.25
 area_radius_nm=150
 EOF

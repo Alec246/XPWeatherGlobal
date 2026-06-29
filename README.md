@@ -1,23 +1,28 @@
-# ECMWF Live Weather for X-Plane 12
+# Live Weather for X-Plane 12 (NOAA GFS)
 
-Inject real **ECMWF Open Data** forecasts into X-Plane 12's weather engine at the
-full resolution the SDK exposes — vertical profiles of wind, temperature and
-dewpoint, cloud layers, surface pressure/precip and sea state — across a grid of
-sample points and airports around the aircraft.
+Inject real forecast weather into X-Plane 12's weather engine at the full
+resolution the SDK exposes — vertical profiles of wind, temperature and
+dewpoint, cloud layers with **real base/top**, surface pressure, visibility and
+precip — across a grid of sample points and airports around the aircraft.
 
-ECMWF Open Data is free IFS forecast data (0.25°), licensed **CC-BY-4.0**:
-<https://www.ecmwf.int/en/forecasts/datasets/open-data>
+The default source is **NOAA GFS** (global, 0.25°, public domain), pulled
+through the **NOMADS grib_filter** which subsets by variable *and* lat/lon box
+server-side, so each refresh is one small download at native resolution. GFS is
+chosen as a single, uniform source because its GRIB carries real cloud geometry
+(low/mid/high cover **and** each band's cloud base/top pressure), convective
+cloud top, visibility, precip rate and CAPE. ECMWF Open Data remains available
+as an alternate via `--model ecmwf`.
 
 > Requires **X-Plane 12.1.0+**. The weather-set API (`XPLMSetWeatherAtLocation`/
 > `…AtAirport`) lives at the SDK's `XPLM420` feature level and is documented by
 > Laminar as *experimental*; this plugin uses it as intended (main thread,
-> pre-flight loop).
+> pre-flight loop). Needs outbound access to `nomads.ncep.noaa.gov` (GFS).
 
 ## How it works
 
 ```
-ECMWF Open Data (GRIB2)
-        │  ecmwf-opendata download
+NOAA GFS via NOMADS grib_filter (GRIB2, subset by box)   [or ECMWF open data]
+        │  download
         ▼
 tools/wxfetch  (Python sidecar)
    download → cfgrib decode → sample grid → write weather.wxgrid (binary)
@@ -36,48 +41,31 @@ The split is deliberate: network + GRIB decoding are slow and run on a worker
 thread (`src/downloader.c`); the actual injection runs on X-Plane's main thread
 from the flight loop, which the weather API requires.
 
-### Data mapping (ECMWF → `XPLMWeatherInfo_t`)
+### Data mapping — GFS → `XPLMWeatherInfo_t` (default)
 
-| X-Plane field                     | Source                                            |
-|-----------------------------------|---------------------------------------------------|
-| 13 `wind_layers`                  | `u`/`v` at the 13 pressure levels; `alt` from `gh`|
-| 13 `temp_layers` / `dewp_layers`  | `t` + `r` (Magnus dewpoint), **interpolated** onto `sim/weather/region/atmosphere_alt_levels_m` |
-| `pressure_sl`, 2 m `temperature`/`dewpoint` | `msl`, `2t`, `2d`                       |
-| `precip_rate`                     | `tp`                                              |
-| 3 `cloud_layers`                  | `lcc`/`mcc`/`hcc` mapped to low/mid/high bands    |
-| `wave_height`/`wave_dir`/`wave_length` | `swh`/`mwd`/`mwp` (wave stream)              |
+| X-Plane field                     | GFS source                                          |
+|-----------------------------------|-----------------------------------------------------|
+| 13 `wind_layers`                  | `UGRD`/`VGRD` at the 13 pressure levels; `alt` from `HGT` |
+| 13 `temp_layers` / `dewp_layers`  | `TMP` + `RH` (Magnus dewpoint), **interpolated** onto `sim/weather/region/atmosphere_alt_levels_m` |
+| `pressure_sl`, 2 m temp/dewpoint  | `PRMSL`, `TMP`/`DPT` @ 2 m                           |
+| `visibility`                      | `VIS` @ surface — **real**, not defaulted            |
+| `precip_rate`                     | `PRATE` @ surface                                    |
+| 3 `cloud_layers`                  | `LCDC`/`MCDC`/`HCDC` cover **+ real base/top** from `PRES` at each band's cloud bottom/top |
+| storm layer                       | `PRES` at convective cloud bottom/top → Cb           |
 
 Pressure levels are `[1000, 925, 850, 700, 600, 500, 400, 300, 250, 200, 150,
-100, 50]` hPa — exactly the 13 the SDK provides. `visibility` and `cloud_type`
-have no direct open-data equivalent and are approximated/defaulted (see *Caveats*).
+100, 50]` hPa — exactly the 13 the SDK provides. Cloud base/top come from GFS's
+cloud-surface pressures converted to altitude (standard atmosphere); only
+`cloud_type` is heuristic (see *Caveats*). Waves are not in GFS-atmos, so sea
+state is left unset under the GFS source.
 
-### Cloud source (ECMWF or ICON)
+### Alternate source: ECMWF (+ optional ICON clouds)
 
-Clouds are the weakest part of ECMWF Open Data (only low/mid/high cover, no base/
-top). You can instead take clouds from **DWD ICON global** (~13 km, CC-BY) while
-keeping ECMWF for winds/temps:
-
-| `--cloud-source` | Fields used | Notes |
-|------------------|-------------|-------|
-| `ecmwf` (default)| `lcc`/`mcc`/`hcc` | conventional altitude bands |
-| `icon`           | `CLCL`/`CLCM`/`CLCH` + `CEILING` + `HBAS_CON`/`HTOP_CON` | higher-res cover; real low base from ceiling; **convective storm layer** |
-| `icon3d`         | model-level `CLC` profile + `HHL` heights + convective | **real vertical profile**: decks with true base/top, reduced to X-Plane's 3 layers; **storms** |
-
-ICON ships on an **icosahedral** (unstructured) grid, so the sidecar also fetches
-DWD's time-invariant `CLAT`/`CLON` coordinate fields and does nearest-neighbour
-sampling. Selecting ICON needs outbound access to `opendata.dwd.de` from the sim
-machine. Toggle it in the menu (uses whichever ICON mode is configured) or set
-`cloud_source=icon` / `cloud_source=icon3d` in `wxweather.ini`.
-
-**Storms:** when ICON reports a deep convective cloud (`HTOP_CON - HBAS_CON`
-large), a dedicated cumulonimbus layer is injected from its real base to top.
-
-**`icon3d` is heavy:** model-level `CLC` is one global file *per level*, so each
-refresh pulls ~30 global files (bounded by `--max-n`/altitude). The static
-heights (`HHL`) and coordinates are cached on disk after the first run. Best for
-a fixed area rather than aggressive live-following; `icon` is the lighter
-default. The reduction to 3 layers and the `cloud_type` enum are heuristic — see
-*Caveats*.
+`--model ecmwf` switches to ECMWF Open Data (CC-BY-4.0). Under that model clouds
+default to ECMWF `lcc/mcc/hcc` (fixed bands), and you can optionally take clouds
+from **DWD ICON** instead via `--cloud-source icon` / `icon3d` (icosahedral grid,
+needs `opendata.dwd.de`; `icon3d` reads the full model-level `CLC` profile and is
+bandwidth-heavy). These are secondary to the default GFS path.
 
 ## Coverage & resolution
 
@@ -157,9 +145,10 @@ Manual steps below if you prefer.
    ```ini
    python=/usr/bin/python3
    pkg_parent=/full/path/to/ECMWFWeather/tools
-   cloud_source=icon
-   grid_res_deg=0.25      # native ECMWF resolution; 0 = legacy fixed grid
+   model=gfs              # gfs (default, single source) or ecmwf
+   grid_res_deg=0.25      # native resolution; 0 = legacy fixed grid
    area_radius_nm=150     # half-width of the covered box around the aircraft
+   # cloud_source=icon    # only used when model=ecmwf
    ```
    By default the plugin runs `python3` (`python` on Windows) with
    `PYTHONPATH` set to `<plugin>/tools`.
@@ -187,8 +176,8 @@ All activity is logged to `Log.txt` with the `ECMWFWx:` prefix.
 ### Sidecar by hand / offline test
 
 ```sh
-# real data:
-python -m wxfetch --lat 47.5 --lon -122.3 --radius-nm 250 --grid 9x9 \
+# real data (GFS, native 0.25 deg):
+python -m wxfetch --lat 47.5 --lon -122.3 --radius-nm 150 --res-deg 0.25 \
     --out weather.wxgrid --dump-json weather.json
 
 # clouds from DWD ICON instead of ECMWF:

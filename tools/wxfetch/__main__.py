@@ -41,6 +41,9 @@ def main(argv=None) -> int:
                     help="cap on grid points per axis when --res-deg is set")
     ap.add_argument("--out", required=True, help="output .wxgrid path")
     ap.add_argument("--step", type=int, default=0, help="forecast step (hours)")
+    ap.add_argument("--model", choices=["gfs", "ecmwf"], default="gfs",
+                    help="weather source: NOAA GFS (single source, real cloud "
+                         "geometry; default) or ECMWF open data")
     ap.add_argument("--source", default="ecmwf", help="ecmwf-opendata source")
     ap.add_argument("--cloud-source", choices=["ecmwf", "icon", "icon3d"], default="ecmwf",
                     help="clouds from: ECMWF lcc/mcc/hcc; DWD ICON single-level "
@@ -62,6 +65,21 @@ def main(argv=None) -> int:
             from .grid import build_synthetic_grid
             grid: Grid = build_synthetic_grid(args.lat, args.lon, args.radius_nm, gw, gh)
             write_grid(grid, args.out)
+        elif args.model == "gfs":
+            from .gfs import (download_gfs, build_gfs_fields,
+                              apply_gfs_clouds_extras)
+            from .grid import build_grid, build_grid_res
+            with tempfile.TemporaryDirectory(prefix="wxfetch_") as tmp:
+                gp = os.path.join(tmp, "gfs.grib2")
+                download_gfs(gp, args.lat, args.lon, args.radius_nm, step=args.step)
+                fields = build_gfs_fields(gp)
+                if args.res_deg > 0:
+                    grid = build_grid_res(fields, args.lat, args.lon,
+                                          args.radius_nm, args.res_deg, args.max_n)
+                else:
+                    grid = build_grid(fields, args.lat, args.lon, args.radius_nm, gw, gh)
+                apply_gfs_clouds_extras(grid, fields)
+                write_grid(grid, args.out)
         else:
             # Imported here so --help / --synthetic work without GRIB libs installed.
             from .download import retrieve_all

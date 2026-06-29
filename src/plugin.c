@@ -66,7 +66,8 @@ static char  g_out_path[1024];
 static char  g_log_path[1024];
 static char  g_python[1024];
 static char  g_pkg_parent[1024];
-static char  g_cloud_source[16] = "ecmwf";  /* "ecmwf", "icon" or "icon3d" */
+static char  g_model[16]        = "gfs";    /* "gfs" or "ecmwf" (single source) */
+static char  g_cloud_source[16] = "ecmwf";  /* ECMWF-model clouds: ecmwf/icon/icon3d */
 static char  g_icon_mode[16]    = "icon";   /* which ICON mode the toggle uses */
 static float g_res_deg     = WX_RES_DEG;
 static float g_area_radius = WX_AREA_RADIUS_NM;
@@ -145,6 +146,10 @@ static void read_overrides(const char *dir)
                 strncpy(g_cloud_source, val, sizeof(g_cloud_source)-1);
             }
         }
+        else if (strcmp(key, "model") == 0) {
+            if (strcmp(val, "gfs") == 0 || strcmp(val, "ecmwf") == 0)
+                strncpy(g_model, val, sizeof(g_model)-1);
+        }
         else if (strcmp(key, "grid_res_deg") == 0)  { g_res_deg = (float)atof(val); }
         else if (strcmp(key, "area_radius_nm") == 0){ g_area_radius = (float)atof(val); }
     }
@@ -183,6 +188,7 @@ static void push_dl_config(void)
     strncpy(dc.out_path,     g_out_path,     sizeof(dc.out_path) - 1);
     strncpy(dc.log_path,     g_log_path,     sizeof(dc.log_path) - 1);
     strncpy(dc.cloud_source, g_cloud_source, sizeof(dc.cloud_source) - 1);
+    strncpy(dc.model,        g_model,        sizeof(dc.model) - 1);
     dc.use_module = 1;
     dc.grid_w = WX_GRID_N;
     dc.grid_h = WX_GRID_N;
@@ -382,14 +388,15 @@ void app_status_text(char *buf, int len)
 {
     snprintf(buf, len,
              "Injection: %s\n"
+             "Source: %s\n"
              "Auto-refresh: %s\n"
-             "Clouds: %s\n"
              "Downloader: %s\n"
              "Grid: %s\n"
              "Last: %.90s",
              g_enabled ? "ON" : "OFF",
+             strcmp(g_model, "gfs") == 0 ? "GFS (NOAA)"
+                 : (app_cloud_icon() ? "ECMWF + ICON clouds" : "ECMWF"),
              g_auto ? "ON" : "OFF",
-             app_cloud_icon() ? "ICON (DWD)" : "ECMWF",
              wx_dl_busy() ? "working..." : "idle",
              g_have_grid ? "loaded" : "none",
              g_last_status);

@@ -1,11 +1,13 @@
 # wxfetch sidecar dependencies.
 # Install with:  pip install -r requirements.txt
 #
-# cfgrib pulls in the eccodes bindings; on Windows/macOS the binary wheels
-# include the eccodes library, on Linux you may also need the system package
-# (e.g. `apt-get install libeccodes0`).
-ecmwf-opendata>=0.3.3
+# The default GFS source needs only cfgrib + numpy (it downloads from NOMADS
+# over plain HTTP via the stdlib). cfgrib pulls in the eccodes bindings; on
+# Linux you may also need the system package (e.g. `apt-get install libeccodes0`).
+#
+# ecmwf-opendata is only required for the alternate `--model ecmwf` source.
 cfgrib>=0.9.10
 xarray>=2023.1.0
 numpy>=1.23
 eccodes>=1.5
+ecmwf-opendata>=0.3.3   # optional: only for --model ecmwf
