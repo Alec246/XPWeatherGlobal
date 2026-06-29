@@ -41,12 +41,14 @@ def cloud_type_for(base_m: float, cover: float = 1.0) -> float:
 
 
 def classify_cloud_type(base_m: float, cover: float,
-                        liquid: float, ice: float, cape: float) -> float:
-    """Blended cloud_type (0..2) from cloud condensate phase + instability.
+                        liquid: float, ice: float, cape: float,
+                        depth_m: float = 0.0) -> float:
+    """Blended cloud_type (0..2) from cloud condensate phase + instability +
+    vertical depth.
 
-    - ice-dominated condensate  -> toward Cirrus (0)
-    - liquid + unstable (CAPE) or broken low cloud -> toward Cumulus (2)
-    - liquid + stable/overcast  -> Stratus (1)
+    - ice-dominated condensate          -> toward Cirrus (0)
+    - liquid + unstable (CAPE), deep, or broken -> toward Cumulus (2, rounded)
+    - liquid + stable / shallow / overcast      -> Stratus (1, flat)
     Returns a fractional value (the enum is blendable). Convective Cb (3) is set
     separately by storm_layer. Falls back to cloud_type_for when no condensate
     info is available.
@@ -55,9 +57,11 @@ def classify_cloud_type(base_m: float, cover: float,
     if total < 1e-9:
         return cloud_type_for(base_m, cover)
     ice_frac = (ice or 0.0) / total
-    cape_norm = max(0.0, min(1.0, (cape or 0.0) / 2500.0))
-    broken = max(0.0, min(1.0, (0.85 - cover) / 0.85)) if base_m < 2000.0 else 0.0
-    cumulus_tend = max(0.0, min(1.0, 0.6 * cape_norm + 0.4 * broken))
+    cape_norm = max(0.0, min(1.0, (cape or 0.0) / 1500.0))
+    broken = max(0.0, min(1.0, (0.9 - cover) / 0.9)) if base_m < 4000.0 else 0.0
+    depth_norm = max(0.0, min(1.0, (depth_m - 500.0) / 2000.0))  # deep -> cumuliform
+    cumulus_tend = max(0.0, min(1.0,
+                               0.45 * cape_norm + 0.40 * depth_norm + 0.25 * broken))
     rem = 1.0 - ice_frac                      # non-ice share
     stratus_w = rem * (1.0 - cumulus_tend)
     cumulus_w = rem * cumulus_tend

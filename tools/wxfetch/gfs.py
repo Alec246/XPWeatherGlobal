@@ -122,7 +122,45 @@ def _as2d(a):
     return a if a.ndim == 2 else None
 
 
-def build_gfs_fields(path: str, log=print) -> Fields:
+def _nan_box_blur(a: np.ndarray) -> np.ndarray:
+    """3x3 mean ignoring NaN cells (edge-aware), no warnings."""
+    rows, cols = a.shape
+    acc = np.zeros((rows, cols))
+    cnt = np.zeros((rows, cols))
+    for dr in (-1, 0, 1):
+        for dc in (-1, 0, 1):
+            dst = (slice(max(0, dr), rows + min(0, dr)),
+                   slice(max(0, dc), cols + min(0, dc)))
+            src = (slice(max(0, -dr), rows + min(0, -dr)),
+                   slice(max(0, -dc), cols + min(0, -dc)))
+            block = a[src]
+            valid = ~np.isnan(block)
+            acc[dst] += np.where(valid, block, 0.0)
+            cnt[dst] += valid
+    return np.where(cnt > 0, acc / np.maximum(cnt, 1.0), np.nan)
+
+
+def _smooth_surface(fields: Fields, names, passes: int, pressure: bool) -> None:
+    """Spatially smooth selected surface fields so cloud cover and cloud
+    base/top vary gradually instead of stepping between cells. For pressure
+    fields, invalid (no-cloud) cells are masked out and left untouched."""
+    if passes <= 0:
+        return
+    for name in names:
+        if name not in fields.surface:
+            continue
+        a = fields.surface[name].astype(float)
+        if pressure:
+            a = np.where((a <= 0) | (a > 1.2e5), np.nan, a)
+        orig = a.copy()
+        for _ in range(passes):
+            a = _nan_box_blur(a)
+        if pressure:                      # don't create holes at cloud edges
+            a = np.where(np.isnan(a), orig, a)
+        fields.surface[name] = a
+
+
+def build_gfs_fields(path: str, log=print, smooth_passes: int = 1) -> Fields:
     import cfgrib  # lazy
 
     fields: Optional[Fields] = None
@@ -174,6 +212,12 @@ def build_gfs_fields(path: str, log=print) -> Fields:
                 fields.add_surface("cape", a)
     if fields is None:
         raise RuntimeError("no usable GFS messages decoded")
+
+    # smooth cloud cover + cloud base/top so they don't step between cells
+    _smooth_surface(fields, ("lcdc", "mcdc", "hcdc"), smooth_passes, pressure=False)
+    _smooth_surface(fields, ("p_lcb", "p_lct", "p_mcb", "p_mct",
+                             "p_hcb", "p_hct"), smooth_passes, pressure=True)
+
     log(f"wxfetch: GFS decoded surface={sorted(fields.surface)} "
         f"levels={ {k: len(v) for k, v in fields.levels.items()} }")
     return fields
@@ -243,9 +287,22 @@ def apply_gfs_clouds_extras(grid: Grid, fields: Fields, log=print) -> int:
                     ice += iw
             c = WX_UNDEF if _cape != _cape else _cape
             return classify_cloud_type(base, cover, liq, ice,
-                                       0.0 if c == WX_UNDEF else c)
+                                       0.0 if c == WX_UNDEF else c,
+                                       depth_m=top - base)
 
         pt.clouds = assemble_clouds(decks, storm, type_fn=type_fn)
+
+        # give cumuliform layers real vertical development so X-Plane renders
+        # rounded tops rather than thin flat plates
+        for cl in pt.clouds:
+            if cl.coverage <= 0.0:
+                continue
+            if cl.cloud_type >= 2.5:                       # Cb
+                if cl.alt_top_m - cl.alt_base_m < 4000.0:
+                    cl.alt_top_m = cl.alt_base_m + 4000.0
+            elif cl.cloud_type >= 1.4:                     # cumuliform
+                if cl.alt_top_m - cl.alt_base_m < 1500.0:
+                    cl.alt_top_m = cl.alt_base_m + 1500.0
 
         vis = s("vis")
         pt.visibility_m = vis if vis not in (None, WX_UNDEF) and vis == vis else WX_UNDEF

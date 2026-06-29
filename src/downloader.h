@@ -38,6 +38,7 @@ typedef struct {
     float res_deg;          /* native-resolution spacing; >0 passes --res-deg   */
     float jitter;           /* sample-point jitter (fraction of a cell)          */
     int   oversample;       /* points per data cell per axis (>=1)               */
+    int   cloud_smooth;     /* GFS cloud-field smoothing passes (0 = off)         */
     char  model[16];        /* "gfs" or "ecmwf"; passed as --model. Empty = omit */
     /* "ecmwf" or "icon"; passed to the sidecar as --cloud-source. Empty = omit. */
     char  cloud_source[16];

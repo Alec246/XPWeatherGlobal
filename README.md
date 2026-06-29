@@ -65,14 +65,22 @@ wins) instead of two stacked ones. A convective storm takes a guaranteed slot
 and swallows any deck wholly inside its column; the remaining slots go to the
 decks with the greatest coverage × thickness, ordered bottom-to-top.
 
-**Organic edges (avoiding the "square" look):** injecting weather on a regular
-lat/lon lattice makes X-Plane render hard per-cell boundaries. Two settings fix
-this: `radius_factor` (default 1.4) sets each report's radius to >1× the spacing
-so neighbouring reports **overlap and blend** into smooth gradients, and the
-sidecar **jitters** sample points off the lattice (`--jitter`, default 0.4 of a
-cell) so boundaries follow irregular lines rather than north–south/east–west
-squares. `--oversample N` adds intermediate points for finer gradients at the
-cost of more reports.
+**Organic edges & no altitude "steps":** injecting on a regular lat/lon lattice
+makes X-Plane render hard per-cell boundaries and slab-like decks that step in
+altitude. The levers:
+- `radius_factor` (1.4): report radius > spacing so neighbours **overlap and
+  blend** into smooth gradients.
+- `jitter` (0.4): nudge points off the lattice so edges follow **irregular
+  lines**, not N–S/E–W squares (deterministic, so no shimmer).
+- `cloud_smooth` (1): spatially smooth cloud cover **and base/top** so the deck
+  altitude varies gradually instead of stepping between cells.
+- `oversample` (1): add intermediate points for finer gradients (more reports).
+
+**Rounded vs flat tops:** X-Plane renders **Stratus as flat** sheets and
+**Cumulus/Cb with rounded, billowing tops**. The GFS classifier leans toward
+Cumulus for deep/unstable/broken liquid cloud, and cumuliform layers are given a
+minimum vertical thickness so they develop rounded tops. Genuinely stratiform
+overcast is flat by nature — that's correct, not an artifact.
 
 ### Alternate source: ECMWF (+ optional ICON clouds)
 
@@ -166,6 +174,7 @@ Manual steps below if you prefer.
    radius_factor=1.4      # per-report radius / spacing; >1 overlaps for organic edges
    jitter=0.4             # offset points off the lattice (fraction of a cell)
    oversample=1           # points per data cell per axis (raise for finer detail)
+   cloud_smooth=1         # smoothing passes for cloud cover + base/top (fewer steps)
    # cloud_source=icon    # only used when model=ecmwf
    ```
 

@@ -51,6 +51,9 @@ def main(argv=None) -> int:
     ap.add_argument("--oversample", type=int, default=1,
                     help="sample this many points per data cell per axis "
                          "(finer gradients, more points)")
+    ap.add_argument("--cloud-smooth", type=int, default=1,
+                    help="spatial smoothing passes for GFS cloud cover + base/top "
+                         "(reduces stepping between cells); 0 = off")
     ap.add_argument("--out", required=True, help="output .wxgrid path")
     ap.add_argument("--step", type=int, default=0, help="forecast step (hours)")
     ap.add_argument("--model", choices=["gfs", "ecmwf"], default="gfs",
@@ -84,7 +87,7 @@ def main(argv=None) -> int:
             with tempfile.TemporaryDirectory(prefix="wxfetch_") as tmp:
                 gp = os.path.join(tmp, "gfs.grib2")
                 download_gfs(gp, args.lat, args.lon, args.radius_nm, step=args.step)
-                fields = build_gfs_fields(gp)
+                fields = build_gfs_fields(gp, smooth_passes=args.cloud_smooth)
                 if args.res_deg > 0:
                     grid = build_grid_res(fields, args.lat, args.lon,
                                           args.radius_nm, args.res_deg, args.max_n,

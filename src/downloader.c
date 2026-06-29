@@ -64,7 +64,7 @@ static void set_done(wx_dl_status_t st, const char *msg)
 /* Format the grid argument "WxH" and the numeric args into argv strings. */
 static void format_args(double lat, double lon,
                         char *s_lat, char *s_lon, char *s_rad, char *s_grid,
-                        char *s_res, char *s_jit, char *s_ovs, size_t n)
+                        char *s_res, char *s_jit, char *s_ovs, char *s_sm, size_t n)
 {
     snprintf(s_lat,  n, "%.5f", lat);
     snprintf(s_lon,  n, "%.5f", lon);
@@ -73,6 +73,7 @@ static void format_args(double lat, double lon,
     snprintf(s_res,  n, "%.4f", g_cfg.res_deg);
     snprintf(s_jit,  n, "%.3f", g_cfg.jitter);
     snprintf(s_ovs,  n, "%d", g_cfg.oversample > 0 ? g_cfg.oversample : 1);
+    snprintf(s_sm,   n, "%d", g_cfg.cloud_smooth >= 0 ? g_cfg.cloud_smooth : 1);
 }
 
 /* ---- platform process launch (runs ON the worker thread) ----------------- */
@@ -95,8 +96,8 @@ static void win_append_quoted(char *dst, size_t cap, const char *arg)
 
 static int run_sidecar(double lat, double lon, char *err, size_t errlen)
 {
-    char s_lat[32], s_lon[32], s_rad[32], s_grid[32], s_res[32], s_jit[32], s_ovs[32];
-    format_args(lat, lon, s_lat, s_lon, s_rad, s_grid, s_res, s_jit, s_ovs, sizeof(s_lat));
+    char s_lat[32], s_lon[32], s_rad[32], s_grid[32], s_res[32], s_jit[32], s_ovs[32], s_sm[32];
+    format_args(lat, lon, s_lat, s_lon, s_rad, s_grid, s_res, s_jit, s_ovs, s_sm, sizeof(s_lat));
 
     char cmd[4096]; cmd[0] = 0;
     win_append_quoted(cmd, sizeof(cmd), g_cfg.python);
@@ -118,6 +119,8 @@ static int run_sidecar(double lat, double lon, char *err, size_t errlen)
         win_append_quoted(cmd, sizeof(cmd), s_jit);
         win_append_quoted(cmd, sizeof(cmd), "--oversample");
         win_append_quoted(cmd, sizeof(cmd), s_ovs);
+        win_append_quoted(cmd, sizeof(cmd), "--cloud-smooth");
+        win_append_quoted(cmd, sizeof(cmd), s_sm);
     }
     if (g_cfg.cloud_source[0]) {
         win_append_quoted(cmd, sizeof(cmd), "--cloud-source");
@@ -196,10 +199,10 @@ static char **build_child_env(void)
 
 static int run_sidecar(double lat, double lon, char *err, size_t errlen)
 {
-    char s_lat[32], s_lon[32], s_rad[32], s_grid[32], s_res[32], s_jit[32], s_ovs[32];
-    format_args(lat, lon, s_lat, s_lon, s_rad, s_grid, s_res, s_jit, s_ovs, sizeof(s_lat));
+    char s_lat[32], s_lon[32], s_rad[32], s_grid[32], s_res[32], s_jit[32], s_ovs[32], s_sm[32];
+    format_args(lat, lon, s_lat, s_lon, s_rad, s_grid, s_res, s_jit, s_ovs, s_sm, sizeof(s_lat));
 
-    char *argv[32]; int a = 0;
+    char *argv[36]; int a = 0;
     argv[a++] = g_cfg.python;
     if (g_cfg.use_module) { argv[a++] = (char *)"-m"; argv[a++] = (char *)"wxfetch"; }
     argv[a++] = (char *)"--lat";       argv[a++] = s_lat;
@@ -213,7 +216,8 @@ static int run_sidecar(double lat, double lon, char *err, size_t errlen)
     if (g_cfg.res_deg > 0.0f) {
         argv[a++] = (char *)"--res-deg";    argv[a++] = s_res;
         argv[a++] = (char *)"--jitter";     argv[a++] = s_jit;
-        argv[a++] = (char *)"--oversample"; argv[a++] = s_ovs;
+        argv[a++] = (char *)"--oversample";   argv[a++] = s_ovs;
+        argv[a++] = (char *)"--cloud-smooth"; argv[a++] = s_sm;
     }
     if (g_cfg.cloud_source[0]) {
         argv[a++] = (char *)"--cloud-source";

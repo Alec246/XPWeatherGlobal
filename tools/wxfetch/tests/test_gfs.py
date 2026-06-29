@@ -69,6 +69,26 @@ def test_gfs_storm_from_convective():
     assert 0.2 < g.points[0].precip_rate < 0.4   # 2.9 mm/hr /10 ~ 0.29
 
 
+def test_nan_box_blur_smooths_and_ignores_nan():
+    from wxfetch.gfs import _nan_box_blur
+    a = np.array([[0.0, 0.0, 0.0],
+                  [0.0, 9.0, 0.0],
+                  [0.0, 0.0, 0.0]])
+    out = _nan_box_blur(a)
+    assert out[1, 1] == 1.0                      # 9 spread over 9 cells
+    assert out[0, 0] == 9.0 / 4.0                # corner sees 4 cells
+    b = np.array([[1.0, np.nan], [3.0, 5.0]])
+    o = _nan_box_blur(b)
+    assert abs(o[0, 0] - (1.0 + 3.0 + 5.0) / 3.0) < 1e-9   # NaN ignored
+
+
+def test_classify_depth_drives_cumulus():
+    from wxfetch.cloudmodel import classify_cloud_type
+    shallow = classify_cloud_type(1000, 0.6, liquid=1e-4, ice=0.0, cape=0.0, depth_m=300)
+    deep = classify_cloud_type(1000, 0.6, liquid=1e-4, ice=0.0, cape=0.0, depth_m=3000)
+    assert deep > shallow                        # deeper liquid cloud -> more cumuliform
+
+
 def test_gfs_ice_band_classified_cirrus():
     g = _grid_1pt()
     # a high deck with ICE condensate -> should classify toward Cirrus (~0)

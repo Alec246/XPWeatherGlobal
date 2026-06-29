@@ -114,6 +114,7 @@ area_radius_nm=150
 radius_factor=1.4
 jitter=0.4
 oversample=1
+cloud_smooth=1
 EOF
 
 # ---- 8. verify -------------------------------------------------------------
