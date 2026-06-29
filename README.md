@@ -219,8 +219,8 @@ watch `Log.txt` for `applied N points …`.
 - **ICON `icon3d`** reads the real vertical `CLC` profile but X-Plane still caps
   clouds at **3 layers**, so the profile is reduced to the 3 most significant
   decks. It is bandwidth-heavy (one global file per model level per refresh).
-- **`cloud_type` is a guess.** The SDK documents it only as a "float enum"
-  without values; our low/mid/high/storm = 1/2/3/4 mapping is best-effort. Read
-  your `DataRefs.txt` (`sim/weather/.../cloud_type`) and tell me the real values
-  to correct it.
+- **`cloud_type`** uses X-Plane's enum (`0 Cirrus / 1 Stratus / 2 Cumulus /
+  3 Cumulonimbus`): high→Cirrus, mid→Stratus, low overcast→Stratus / low
+  broken→Cumulus, convective→Cb. The low Stratus-vs-Cumulus split is by coverage
+  (refining it from GFS cloud condensate phase is a possible upgrade).
 - The SDK headers/libraries and generated `*.wxgrid` files are gitignored.

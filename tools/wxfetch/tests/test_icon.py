@@ -61,10 +61,10 @@ def test_apply_icon_clouds_overwrites_layers():
     assert n == len(g.points)
     low, mid, high = g.points[0].clouds
     assert abs(low.coverage - 0.90) < 1e-6
-    assert low.cloud_type == 1.0
+    assert low.cloud_type == 1.0                 # overcast low -> Stratus
     assert abs(low.alt_base_m - 450.0) < 1e-6   # ceiling used as base
     assert mid.coverage == 0.0 and mid.cloud_type == 0.0
-    assert abs(high.coverage - 0.25) < 1e-6 and high.cloud_type == 3.0
+    assert abs(high.coverage - 0.25) < 1e-6 and high.cloud_type == 0.0  # high -> Cirrus
 
 
 if __name__ == "__main__":

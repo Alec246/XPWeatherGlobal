@@ -41,15 +41,17 @@ def wind_speed_dir(u: float, v: float) -> Tuple[float, float]:
 
 def cloud_bands(lcc: float, mcc: float, hcc: float) -> Tuple[Cloud, Cloud, Cloud]:
     """Map low/medium/high cloud cover fractions to three cloud layers with
-    conventional altitude bands. cloud_type is a coarse float enum (0 clear,
-    1 cumuliform/low, 2 stratiform/mid, 3 cirriform/high)."""
-    def band(cover, base, top, ctype):
+    conventional altitude bands. cloud_type follows X-Plane's enum
+    (0 Cirrus / 1 Stratus / 2 Cumulus / 3 Cb) via cloudmodel.cloud_type_for."""
+    from .cloudmodel import cloud_type_for
+
+    def band(cover, base, top):
         cover = 0.0 if cover is None or cover != cover else max(0.0, min(1.0, float(cover)))
-        return Cloud(cloud_type=float(ctype) if cover > 0.01 else 0.0,
+        return Cloud(cloud_type=cloud_type_for(base, cover) if cover > 0.01 else 0.0,
                      coverage=cover, alt_base_m=base, alt_top_m=top)
-    low = band(lcc, 600.0, 2000.0, 1)
-    mid = band(mcc, 2000.0, 6000.0, 2)
-    high = band(hcc, 6000.0, 11000.0, 3)
+    low = band(lcc, 600.0, 2000.0)
+    mid = band(mcc, 2000.0, 6000.0)
+    high = band(hcc, 6000.0, 11000.0)
     return low, mid, high
 
 

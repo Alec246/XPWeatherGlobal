@@ -42,7 +42,7 @@ def test_wind_dir_from_west():
 def test_cloud_bands_clear_vs_covered():
     low, mid, high = cloud_bands(0.0, 0.5, None)
     assert low.coverage == 0.0 and low.cloud_type == 0.0
-    assert abs(mid.coverage - 0.5) < 1e-6 and mid.cloud_type == 2.0
+    assert abs(mid.coverage - 0.5) < 1e-6 and mid.cloud_type == 1.0  # mid -> Stratus
     assert high.coverage == 0.0  # None -> 0
 
 

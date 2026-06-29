@@ -16,24 +16,28 @@ import numpy as np
 
 from .writer import Cloud, WX_UNDEF
 
-# X-Plane cloud_type float enum. NOTE: the SDK documents cloud_type only as a
-# "float enum" without values - these are best-effort and should be checked
-# against DataRefs.txt and tuned in-sim.
-CT_CLEAR = 0.0
-CT_LOW   = 1.0   # cumuliform / low
-CT_MID   = 2.0   # stratiform / mid
-CT_HIGH  = 3.0   # cirriform / high
-CT_STORM = 4.0   # cumulonimbus / convective
+# X-Plane cloud_type float enum (per sim/weather/aircraft/cloud_type):
+#   0 = Cirrus, 1 = Stratus, 2 = Cumulus, 3 = Cumulonimbus. Intermediate
+#   (fractional) values blend types.
+CT_CIRRUS  = 0.0
+CT_STRATUS = 1.0
+CT_CUMULUS = 2.0
+CT_CB      = 3.0
 
 Deck = Tuple[float, float, float]  # (base_m, top_m, coverage 0..1)
 
 
-def ctype_for_base(base_m: float) -> float:
-    if base_m < 2000.0:
-        return CT_LOW
-    if base_m < 6000.0:
-        return CT_MID
-    return CT_HIGH
+def cloud_type_for(base_m: float, cover: float = 1.0) -> float:
+    """Pick a cloud_type from base altitude and coverage:
+      - high cloud (>= 6 km)            -> Cirrus
+      - mid cloud (2-6 km)              -> Stratus (layered alto deck)
+      - low cloud (< 2 km): overcast    -> Stratus, broken/scattered -> Cumulus
+    Convective Cb is set separately by storm_layer."""
+    if base_m >= 6000.0:
+        return CT_CIRRUS
+    if base_m >= 2000.0:
+        return CT_STRATUS
+    return CT_STRATUS if (cover is not None and cover >= 0.85) else CT_CUMULUS
 
 
 def profile_to_decks(heights_m, clc_frac, thresh: float = 0.10) -> List[Deck]:
@@ -80,7 +84,7 @@ def storm_layer(hbas_con: float, htop_con: float,
             return None
     if htop_con - hbas_con < min_depth_m:
         return None
-    return Cloud(cloud_type=CT_STORM, coverage=cover,
+    return Cloud(cloud_type=CT_CB, coverage=cover,
                  alt_base_m=max(0.0, float(hbas_con)), alt_top_m=float(htop_con))
 
 
@@ -94,7 +98,7 @@ def assemble_clouds(decks: List[Deck], storm: Optional[Cloud] = None) -> List[Cl
     The storm always keeps a slot; remaining slots go to the decks with the
     greatest coverage x thickness. Empty slots are returned as clear layers.
     """
-    clouds = [Cloud(cloud_type=ctype_for_base(b), coverage=cov,
+    clouds = [Cloud(cloud_type=cloud_type_for(b, cov), coverage=cov,
                     alt_base_m=b, alt_top_m=t) for (b, t, cov) in decks]
     clouds.sort(key=_deck_score, reverse=True)
 

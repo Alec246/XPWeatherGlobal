@@ -6,7 +6,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")))
 
-from wxfetch.cloudmodel import (CT_HIGH, CT_LOW, CT_MID, CT_STORM,
+from wxfetch.cloudmodel import (CT_CIRRUS, CT_CUMULUS, CT_STRATUS, CT_CB,
                                 assemble_clouds, profile_to_decks, storm_layer)
 from wxfetch.writer import WX_UNDEF
 
@@ -41,7 +41,7 @@ def test_storm_layer_requires_depth():
     assert storm_layer(WX_UNDEF, WX_UNDEF) is None
     assert storm_layer(800, 2000) is None          # only 1200 m deep
     s = storm_layer(800, 11000)
-    assert s is not None and s.cloud_type == CT_STORM
+    assert s is not None and s.cloud_type == CT_CB
     assert s.alt_base_m == 800 and s.alt_top_m == 11000
 
 
@@ -50,7 +50,7 @@ def test_assemble_caps_at_three_and_keeps_storm():
     storm = storm_layer(600, 12000)
     out = assemble_clouds(decks, storm)
     assert len(out) == 3
-    assert out[0].cloud_type == CT_STORM           # storm kept, first
+    assert out[0].cloud_type == CT_CB              # storm kept, first
     # remaining two are the strongest decks by cover*thickness
     assert all(c.coverage > 0 for c in out)
 
@@ -61,9 +61,15 @@ def test_assemble_clear_when_empty():
 
 
 def test_ctype_by_altitude():
+    # low+broken -> Cumulus(2), mid -> Stratus(1), high -> Cirrus(0)
     out = assemble_clouds([(300, 800, 0.5), (3000, 5000, 0.5), (8000, 10000, 0.5)])
     types = sorted(c.cloud_type for c in out)
-    assert types == [CT_LOW, CT_MID, CT_HIGH]
+    assert types == [CT_CIRRUS, CT_STRATUS, CT_CUMULUS]
+
+
+def test_low_overcast_is_stratus():
+    out = assemble_clouds([(400, 900, 0.95)])
+    assert out[0].cloud_type == CT_STRATUS
 
 
 if __name__ == "__main__":

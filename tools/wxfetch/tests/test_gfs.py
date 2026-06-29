@@ -9,7 +9,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..",
 from wxfetch.gfs import apply_gfs_clouds_extras, pres_to_alt_m, latest_cycle
 from wxfetch.grid import Fields
 from wxfetch.writer import Grid, Point, WX_UNDEF
-from wxfetch.cloudmodel import CT_STORM
+from wxfetch.cloudmodel import CT_CB
 from datetime import datetime, timezone
 
 
@@ -65,7 +65,7 @@ def test_gfs_storm_from_convective():
                       vis=8000.0, prate=0.0008)        # ~2.9 mm/hr
     apply_gfs_clouds_extras(g, f)
     types = [c.cloud_type for c in g.points[0].clouds]
-    assert CT_STORM in types
+    assert CT_CB in types
     assert 0.2 < g.points[0].precip_rate < 0.4   # 2.9 mm/hr /10 ~ 0.29
 
 

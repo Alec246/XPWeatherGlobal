@@ -30,7 +30,7 @@ from typing import Dict, List, Optional
 import numpy as np
 
 from .writer import Cloud, Grid, WX_UNDEF
-from .cloudmodel import storm_layer
+from .cloudmodel import storm_layer, cloud_type_for
 
 ICON_BASE = "https://opendata.dwd.de/weather/nwp/icon/grib"
 
@@ -211,7 +211,7 @@ def apply_icon_clouds(grid: Grid, icon: IconClouds, log=print) -> int:
         ceiling = s.get("CEILING", WX_UNDEF)
         layers = []
         for var in ("CLCL", "CLCM", "CLCH"):
-            ctype, base, top = _BAND[var]
+            _, base, top = _BAND[var]
             cover = _cover_fraction(s.get(var, WX_UNDEF))
             if cover == WX_UNDEF:
                 cover = 0.0
@@ -219,7 +219,7 @@ def apply_icon_clouds(grid: Grid, icon: IconClouds, log=print) -> int:
             if var == "CLCL" and ceiling not in (WX_UNDEF, None) \
                     and ceiling == ceiling and 0.0 < ceiling < top:
                 base = float(ceiling)
-            layers.append(Cloud(cloud_type=float(ctype) if cover > 0.01 else 0.0,
+            layers.append(Cloud(cloud_type=cloud_type_for(base, cover) if cover > 0.01 else 0.0,
                                 coverage=cover, alt_base_m=base, alt_top_m=top))
 
         # convective storm: if ICON reports a deep convective cloud here, give it
