@@ -74,6 +74,8 @@ static float g_area_radius  = WX_AREA_RADIUS_NM;
 static float g_radius_factor = 1.4f;   /* per-point effect radius / spacing;
                                           >1 overlaps reports so X-Plane blends
                                           them into organic (non-square) edges */
+static float g_jitter      = 0.4f;     /* sample-point jitter (fraction of cell) */
+static int   g_oversample  = 1;        /* sample points per data cell per axis    */
 
 static float  g_last_req_time = -1e9f;
 static double g_last_req_lat = 0, g_last_req_lon = 0;
@@ -156,6 +158,8 @@ static void read_overrides(const char *dir)
         else if (strcmp(key, "grid_res_deg") == 0)  { g_res_deg = (float)atof(val); }
         else if (strcmp(key, "area_radius_nm") == 0){ g_area_radius = (float)atof(val); }
         else if (strcmp(key, "radius_factor") == 0) { g_radius_factor = (float)atof(val); }
+        else if (strcmp(key, "jitter") == 0)        { g_jitter = (float)atof(val); }
+        else if (strcmp(key, "oversample") == 0)     { g_oversample = atoi(val); }
     }
     fclose(f);
     Log("loaded wxweather.ini overrides");
@@ -198,6 +202,8 @@ static void push_dl_config(void)
     dc.grid_h = WX_GRID_N;
     dc.radius_nm = g_area_radius;
     dc.res_deg = g_res_deg;     /* >0 => sidecar samples at native resolution */
+    dc.jitter = g_jitter;
+    dc.oversample = g_oversample;
     wx_dl_init(&dc);
 }
 

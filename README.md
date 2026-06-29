@@ -164,8 +164,13 @@ Manual steps below if you prefer.
    grid_res_deg=0.25      # native resolution; 0 = legacy fixed grid
    area_radius_nm=150     # half-width of the covered box around the aircraft
    radius_factor=1.4      # per-report radius / spacing; >1 overlaps for organic edges
+   jitter=0.4             # offset points off the lattice (fraction of a cell)
+   oversample=1           # points per data cell per axis (raise for finer detail)
    # cloud_source=icon    # only used when model=ecmwf
    ```
+
+   A ready-to-edit [`wxweather.ini.sample`](wxweather.ini.sample) with the
+   recommended defaults ships in the repo; the installer writes one for you.
    By default the plugin runs `python3` (`python` on Windows) with
    `PYTHONPATH` set to `<plugin>/tools`.
 

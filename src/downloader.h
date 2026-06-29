@@ -36,6 +36,8 @@ typedef struct {
     int   grid_w, grid_h;   /* fallback fixed grid (used when res_deg <= 0)     */
     float radius_nm;
     float res_deg;          /* native-resolution spacing; >0 passes --res-deg   */
+    float jitter;           /* sample-point jitter (fraction of a cell)          */
+    int   oversample;       /* points per data cell per axis (>=1)               */
     char  model[16];        /* "gfs" or "ecmwf"; passed as --model. Empty = omit */
     /* "ecmwf" or "icon"; passed to the sidecar as --cloud-source. Empty = omit. */
     char  cloud_source[16];

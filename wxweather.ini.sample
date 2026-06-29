@@ -1,0 +1,24 @@
+# ECMWF/GFS Live Weather - recommended configuration.
+#
+# Copy this to your plugin folder as:
+#   <X-Plane 12>/Resources/plugins/ECMWFWeather/wxweather.ini
+# (install_linux.sh writes one for you with the python/pkg_parent paths filled in).
+#
+# Use ABSOLUTE paths (no ~). Lines starting with # are comments.
+
+# --- interpreter (machine-specific; set by the installer) -------------------
+# python=/home/youruser/X-Plane 12/Resources/plugins/ECMWFWeather/venv/bin/python3
+# pkg_parent=/home/youruser/X-Plane 12/Resources/plugins/ECMWFWeather/tools
+
+# --- weather source ---------------------------------------------------------
+model=gfs                # gfs (recommended single source) or ecmwf
+# cloud_source=icon      # only used when model=ecmwf (icon / icon3d)
+
+# --- coverage area & resolution --------------------------------------------
+grid_res_deg=0.25        # native data resolution; 0 = legacy fixed grid
+area_radius_nm=150       # half-width of the box around the aircraft (~300 NM box)
+
+# --- organic, realistic cloud edges ----------------------------------------
+radius_factor=1.4        # per-report radius / spacing; >1 overlaps & blends
+jitter=0.4               # offset points off the lattice (fraction of a cell)
+oversample=1             # points per data cell per axis (raise for finer detail)

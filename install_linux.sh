@@ -112,6 +112,8 @@ model=gfs
 grid_res_deg=0.25
 area_radius_nm=150
 radius_factor=1.4
+jitter=0.4
+oversample=1
 EOF
 
 # ---- 8. verify -------------------------------------------------------------
