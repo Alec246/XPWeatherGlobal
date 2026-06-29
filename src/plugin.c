@@ -66,7 +66,8 @@ static char  g_out_path[1024];
 static char  g_log_path[1024];
 static char  g_python[1024];
 static char  g_pkg_parent[1024];
-static char  g_cloud_source[16] = "ecmwf";  /* "ecmwf" or "icon" */
+static char  g_cloud_source[16] = "ecmwf";  /* "ecmwf", "icon" or "icon3d" */
+static char  g_icon_mode[16]    = "icon";   /* which ICON mode the toggle uses */
 static float g_res_deg     = WX_RES_DEG;
 static float g_area_radius = WX_AREA_RADIUS_NM;
 
@@ -137,8 +138,12 @@ static void read_overrides(const char *dir)
         if (strcmp(key, "python") == 0)          { strncpy(g_python, val, sizeof(g_python)-1); }
         else if (strcmp(key, "pkg_parent") == 0) { strncpy(g_pkg_parent, val, sizeof(g_pkg_parent)-1); }
         else if (strcmp(key, "cloud_source") == 0) {
-            if (strcmp(val, "icon") == 0 || strcmp(val, "ecmwf") == 0)
+            if (strcmp(val, "icon") == 0 || strcmp(val, "icon3d") == 0) {
                 strncpy(g_cloud_source, val, sizeof(g_cloud_source)-1);
+                strncpy(g_icon_mode, val, sizeof(g_icon_mode)-1);
+            } else if (strcmp(val, "ecmwf") == 0) {
+                strncpy(g_cloud_source, val, sizeof(g_cloud_source)-1);
+            }
         }
         else if (strcmp(key, "grid_res_deg") == 0)  { g_res_deg = (float)atof(val); }
         else if (strcmp(key, "area_radius_nm") == 0){ g_area_radius = (float)atof(val); }
@@ -323,8 +328,7 @@ static void refresh_menu_checks(void)
         XPLMCheckMenuItem(g_menu, g_mi_auto, g_auto ? xplm_Menu_Checked : xplm_Menu_Unchecked);
     if (g_mi_icon >= 0)
         XPLMCheckMenuItem(g_menu, g_mi_icon,
-                          strcmp(g_cloud_source, "icon") == 0 ? xplm_Menu_Checked
-                                                              : xplm_Menu_Unchecked);
+                          app_cloud_icon() ? xplm_Menu_Checked : xplm_Menu_Unchecked);
 }
 
 /* ------------------------------------------------------------------------- */
@@ -333,7 +337,7 @@ static void refresh_menu_checks(void)
 
 int app_enabled(void) { return g_enabled; }
 int app_auto(void)    { return g_auto; }
-int app_cloud_icon(void) { return strcmp(g_cloud_source, "icon") == 0; }
+int app_cloud_icon(void) { return strcmp(g_cloud_source, "ecmwf") != 0; }
 
 void app_set_enabled(int on)
 {
@@ -358,7 +362,7 @@ void app_set_cloud_icon(int icon)
 {
     icon = !!icon;
     if (icon == app_cloud_icon()) return;
-    strncpy(g_cloud_source, icon ? "icon" : "ecmwf", sizeof(g_cloud_source) - 1);
+    strncpy(g_cloud_source, icon ? g_icon_mode : "ecmwf", sizeof(g_cloud_source) - 1);
     g_cloud_source[sizeof(g_cloud_source) - 1] = 0;
     push_dl_config();
     Log(icon ? "cloud source: ICON (DWD)" : "cloud source: ECMWF");

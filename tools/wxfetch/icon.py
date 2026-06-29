@@ -30,11 +30,14 @@ from typing import Dict, List, Optional
 import numpy as np
 
 from .writer import Cloud, Grid, WX_UNDEF
+from .cloudmodel import storm_layer
 
 ICON_BASE = "https://opendata.dwd.de/weather/nwp/icon/grib"
 
-# single-level cloud variables we use (upper-case = filename token / dir is lower)
-CLOUD_VARS = ["CLCL", "CLCM", "CLCH", "CEILING"]
+# single-level cloud variables we use (upper-case = filename token / dir is lower).
+# CLCL/CLCM/CLCH are required; CEILING + convective base/top are optional.
+CLOUD_VARS = ["CLCL", "CLCM", "CLCH", "CEILING", "HBAS_CON", "HTOP_CON"]
+REQUIRED_VARS = ("CLCL", "CLCM", "CLCH")
 COORD_VARS = ["CLAT", "CLON"]
 
 # conventional band tops (m MSL) used when a field gives only cover, not geometry
@@ -96,11 +99,11 @@ def download_icon_clouds(out_dir: str, step: int = 0, log=print) -> Dict[str, st
                 _download_bz2(url, dest)
                 paths[var] = dest
             except Exception as exc:  # noqa: BLE001
-                if var in COORD_VARS or var in ("CLCL", "CLCM", "CLCH"):
+                if var in COORD_VARS or var in REQUIRED_VARS:
                     log(f"wxfetch: ICON run {run:%Y%m%d%H} missing {var}: {exc}")
                     ok = False
                     break
-                else:  # CEILING is optional
+                else:  # CEILING / convective fields are optional
                     log(f"wxfetch: ICON {var} unavailable (optional): {exc}")
         if ok:
             log(f"wxfetch: ICON clouds from run {run:%Y%m%d%H} step {step}")
@@ -115,25 +118,64 @@ def _read_values(path: str) -> np.ndarray:
     return np.asarray(ds[var].values, dtype=float).ravel()
 
 
+def to_deg(arr: np.ndarray, is_lon: bool) -> np.ndarray:
+    """ICON CLAT/CLON come in radians or degrees depending on the field; detect
+    and normalise to degrees."""
+    lim = 6.5 if is_lon else 3.2  # radians stay under these; degrees exceed
+    return arr if np.nanmax(np.abs(arr)) > lim else np.degrees(arr)
+
+
+class IcosGrid:
+    """Nearest-neighbour locator over the ICON icosahedral cell coordinates.
+    Shared by the 2-D (icon) and 3-D (icon3d) cloud paths."""
+
+    def __init__(self, clat_deg: np.ndarray, clon_deg: np.ndarray):
+        self.clat = np.asarray(clat_deg, dtype=float)
+        self.clon = ((np.asarray(clon_deg, dtype=float) + 180.0) % 360.0) - 180.0
+
+    @classmethod
+    def from_paths(cls, clat_path: str, clon_path: str) -> "IcosGrid":
+        return cls(to_deg(_read_values(clat_path), is_lon=False),
+                   to_deg(_read_values(clon_path), is_lon=True))
+
+    def nearest_index(self, lat: float, lon: float) -> int:
+        lon = ((lon + 180.0) % 360.0) - 180.0
+        coslat = max(0.2, math.cos(math.radians(lat)))
+        for d in (2.0, 5.0, 12.0, 30.0):       # widen until a cell is found
+            m = (np.abs(self.clat - lat) < d) & (np.abs(self.clon - lon) < d / coslat)
+            idx = np.nonzero(m)[0]
+            if idx.size:
+                dlat = self.clat[idx] - lat
+                dlon = (self.clon[idx] - lon) * coslat
+                return int(idx[int(np.argmin(dlat * dlat + dlon * dlon))])
+        dlat = self.clat - lat
+        dlon = (self.clon - lon) * coslat
+        return int(np.argmin(dlat * dlat + dlon * dlon))
+
+
 class IconClouds:
-    """Nearest-neighbour sampler over the icosahedral cloud fields."""
+    """Nearest-neighbour sampler over the icosahedral single-level cloud fields."""
 
     def __init__(self, clat_deg: np.ndarray, clon_deg: np.ndarray,
                  fields: Dict[str, np.ndarray]):
-        self.clat = np.asarray(clat_deg, dtype=float)
-        # normalise longitudes to [-180, 180]
-        self.clon = ((np.asarray(clon_deg, dtype=float) + 180.0) % 360.0) - 180.0
+        self.grid = IcosGrid(clat_deg, clon_deg)
         self.fields = fields
 
-    @staticmethod
-    def _to_deg(arr: np.ndarray, is_lon: bool) -> np.ndarray:
-        lim = 6.5 if is_lon else 3.2  # radians stay under these; degrees exceed
-        return arr if np.nanmax(np.abs(arr)) > lim else np.degrees(arr)
+    # kept for backward compatibility with existing tests
+    _to_deg = staticmethod(to_deg)
+
+    @property
+    def clat(self):
+        return self.grid.clat
+
+    @property
+    def clon(self):
+        return self.grid.clon
 
     @classmethod
     def from_paths(cls, paths: Dict[str, str], log=print) -> "IconClouds":
-        clat = cls._to_deg(_read_values(paths["CLAT"]), is_lon=False)
-        clon = cls._to_deg(_read_values(paths["CLON"]), is_lon=True)
+        clat = to_deg(_read_values(paths["CLAT"]), is_lon=False)
+        clon = to_deg(_read_values(paths["CLON"]), is_lon=True)
         fields: Dict[str, np.ndarray] = {}
         for var in CLOUD_VARS:
             if var in paths:
@@ -144,26 +186,8 @@ class IconClouds:
                     log(f"wxfetch: ICON {var} shape {vals.shape} != grid {clat.shape}, skipped")
         return cls(clat, clon, fields)
 
-    def _nearest_index(self, lat: float, lon: float) -> int:
-        lon = ((lon + 180.0) % 360.0) - 180.0
-        # widen the search box until at least one cell is found
-        for d in (2.0, 5.0, 12.0, 30.0):
-            coslat = max(0.2, math.cos(math.radians(lat)))
-            m = (np.abs(self.clat - lat) < d) & (np.abs(self.clon - lon) < d / coslat)
-            idx = np.nonzero(m)[0]
-            if idx.size:
-                dlat = self.clat[idx] - lat
-                dlon = (self.clon[idx] - lon) * coslat
-                j = int(np.argmin(dlat * dlat + dlon * dlon))
-                return int(idx[j])
-        # fallback: global nearest
-        coslat = max(0.2, math.cos(math.radians(lat)))
-        dlat = self.clat - lat
-        dlon = (self.clon - lon) * coslat
-        return int(np.argmin(dlat * dlat + dlon * dlon))
-
     def sample(self, lat: float, lon: float) -> Dict[str, float]:
-        i = self._nearest_index(lat, lon)
+        i = self.grid.nearest_index(lat, lon)
         return {var: float(arr[i]) for var, arr in self.fields.items()}
 
 
@@ -197,6 +221,14 @@ def apply_icon_clouds(grid: Grid, icon: IconClouds, log=print) -> int:
                 base = float(ceiling)
             layers.append(Cloud(cloud_type=float(ctype) if cover > 0.01 else 0.0,
                                 coverage=cover, alt_base_m=base, alt_top_m=top))
+
+        # convective storm: if ICON reports a deep convective cloud here, give it
+        # a dedicated layer (replaces the weakest band layer).
+        storm = storm_layer(s.get("HBAS_CON", WX_UNDEF), s.get("HTOP_CON", WX_UNDEF))
+        if storm is not None:
+            layers.sort(key=lambda c: c.coverage * max(100.0, c.alt_top_m - c.alt_base_m))
+            layers = [storm] + layers[1:]
+
         pt.clouds = layers
         n += 1
     log(f"wxfetch: applied ICON clouds to {n} points")

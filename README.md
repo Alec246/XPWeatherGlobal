@@ -60,12 +60,24 @@ keeping ECMWF for winds/temps:
 | `--cloud-source` | Fields used | Notes |
 |------------------|-------------|-------|
 | `ecmwf` (default)| `lcc`/`mcc`/`hcc` | conventional altitude bands |
-| `icon`           | `CLCL`/`CLCM`/`CLCH` + `CEILING` | higher-res cover; real low-cloud base from the ceiling |
+| `icon`           | `CLCL`/`CLCM`/`CLCH` + `CEILING` + `HBAS_CON`/`HTOP_CON` | higher-res cover; real low base from ceiling; **convective storm layer** |
+| `icon3d`         | model-level `CLC` profile + `HHL` heights + convective | **real vertical profile**: decks with true base/top, reduced to X-Plane's 3 layers; **storms** |
 
 ICON ships on an **icosahedral** (unstructured) grid, so the sidecar also fetches
 DWD's time-invariant `CLAT`/`CLON` coordinate fields and does nearest-neighbour
 sampling. Selecting ICON needs outbound access to `opendata.dwd.de` from the sim
-machine. Toggle it in the menu or set `cloud_source=icon` in `wxweather.ini`.
+machine. Toggle it in the menu (uses whichever ICON mode is configured) or set
+`cloud_source=icon` / `cloud_source=icon3d` in `wxweather.ini`.
+
+**Storms:** when ICON reports a deep convective cloud (`HTOP_CON - HBAS_CON`
+large), a dedicated cumulonimbus layer is injected from its real base to top.
+
+**`icon3d` is heavy:** model-level `CLC` is one global file *per level*, so each
+refresh pulls ~30 global files (bounded by `--max-n`/altitude). The static
+heights (`HHL`) and coordinates are cached on disk after the first run. Best for
+a fixed area rather than aggressive live-following; `icon` is the lighter
+default. The reduction to 3 layers and the `cloud_type` enum are heuristic — see
+*Caveats*.
 
 ## Coverage & resolution
 
@@ -215,7 +227,11 @@ watch `Log.txt` for `applied N points …`.
 - **Approximations.** `visibility` (defaulted to good VMC) and `cloud_type`
   (coarse low/mid/high enum) are not in ECMWF open data. Turbulence/gust are not
   modelled. Wave length is derived from wave period.
-- **ICON clouds** use the single-level `CLCL/CLCM/CLCH` cover (+ `CEILING` for
-  the low base); full 3-D model-level cloud (`CLC`) is out of scope — it is ~90
-  levels of 2.95M points per refresh, impractical for a moving aircraft.
+- **ICON `icon3d`** reads the real vertical `CLC` profile but X-Plane still caps
+  clouds at **3 layers**, so the profile is reduced to the 3 most significant
+  decks. It is bandwidth-heavy (one global file per model level per refresh).
+- **`cloud_type` is a guess.** The SDK documents it only as a "float enum"
+  without values; our low/mid/high/storm = 1/2/3/4 mapping is best-effort. Read
+  your `DataRefs.txt` (`sim/weather/.../cloud_type`) and tell me the real values
+  to correct it.
 - The SDK headers/libraries and generated `*.wxgrid` files are gitignored.
