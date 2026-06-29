@@ -119,6 +119,21 @@ Output: `build/ECMWFWeather/64/<platform>.xpl`.
 
 ## Install
 
+### Linux Mint / Ubuntu: one-shot script
+
+```sh
+./install_linux.sh --sdk-zip ~/Downloads/XPSDK.zip          # auto-detects X-Plane
+# or point it explicitly:
+./install_linux.sh --xplane "$HOME/X-Plane 12" --sdk-zip ~/Downloads/XPSDK.zip --test
+```
+
+It installs apt deps, drops the SDK into `./SDK`, builds, installs the plugin +
+`tools/`, creates a Python venv with the sidecar deps, and writes
+`wxweather.ini`. Safe to re-run to rebuild/update. `--test` does a live fetch.
+Manual steps below if you prefer.
+
+### Manual
+
 1. Copy the built folder to `…/X-Plane 12/Resources/plugins/ECMWFWeather/`
    (so the `.xpl` sits at `ECMWFWeather/64/<platform>.xpl`).
 2. Copy the sidecar next to it: `ECMWFWeather/tools/wxfetch/`.
