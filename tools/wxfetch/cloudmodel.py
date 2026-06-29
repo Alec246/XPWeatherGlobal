@@ -117,17 +117,44 @@ def _deck_score(c: Cloud) -> float:
     return c.coverage * max(100.0, c.alt_top_m - c.alt_base_m)
 
 
+def merge_decks(decks: List[Deck], gap_m: float = 200.0) -> List[Deck]:
+    """Merge decks that overlap or are separated by less than gap_m into a single
+    continuous deck (base=min, top=max, coverage=max). This collapses a deep
+    cloud reported across adjacent bands into one realistic layer and avoids
+    stacking overlapping layers (which X-Plane would render twice)."""
+    if not decks:
+        return []
+    ordered = sorted(decks, key=lambda d: d[0])
+    merged: List[Deck] = [ordered[0]]
+    for b, t, cov in ordered[1:]:
+        pb, pt, pc = merged[-1]
+        if b <= pt + gap_m:                      # overlaps / abuts the previous
+            merged[-1] = (min(pb, b), max(pt, t), max(pc, cov))
+        else:
+            merged.append((b, t, cov))
+    return merged
+
+
 def assemble_clouds(decks: List[Deck], storm: Optional[Cloud] = None,
-                    type_fn=None) -> List[Cloud]:
+                    type_fn=None, gap_m: float = 200.0) -> List[Cloud]:
     """Reduce decks (+ optional storm) to exactly 3 X-Plane cloud layers.
 
-    The storm always keeps a slot; remaining slots go to the decks with the
-    greatest coverage x thickness. Empty slots are returned as clear layers.
+    Selection: merge overlapping/adjacent decks; if a storm is present, drop any
+    deck wholly inside its vertical extent (the Cb owns that column) and give the
+    storm a guaranteed slot; fill the remaining slots with the decks of greatest
+    coverage x thickness; pad with clear layers and order bottom-to-top.
 
     type_fn(base, top, cover) -> float lets the caller assign cloud_type (e.g.
     from condensate phase); defaults to the altitude/coverage heuristic.
     """
     tf = type_fn or (lambda b, t, cov: cloud_type_for(b, cov))
+    decks = merge_decks(decks, gap_m)
+
+    if storm is not None:
+        sb, st = storm.alt_base_m, storm.alt_top_m
+        decks = [d for d in decks
+                 if not (d[0] >= sb - 200.0 and d[1] <= st + 200.0)]
+
     clouds = [Cloud(cloud_type=tf(b, t, cov), coverage=cov,
                     alt_base_m=b, alt_top_m=t) for (b, t, cov) in decks]
     clouds.sort(key=_deck_score, reverse=True)
@@ -141,4 +168,7 @@ def assemble_clouds(decks: List[Deck], storm: Optional[Cloud] = None,
         out.append(c)
     while len(out) < 3:
         out.append(Cloud())   # clear
+
+    # tidy: active layers bottom-to-top, clear layers last
+    out.sort(key=lambda c: (c.coverage <= 0.0, c.alt_base_m))
     return out[:3]

@@ -55,9 +55,15 @@ from the flight loop, which the weather API requires.
 
 Pressure levels are `[1000, 925, 850, 700, 600, 500, 400, 300, 250, 200, 150,
 100, 50]` hPa — exactly the 13 the SDK provides. Cloud base/top come from GFS's
-cloud-surface pressures converted to altitude (standard atmosphere); only
-`cloud_type` is heuristic (see *Caveats*). Waves are not in GFS-atmos, so sea
-state is left unset under the GFS source.
+cloud-surface pressures converted to altitude (standard atmosphere). Waves are
+not in GFS-atmos, so sea state is left unset under the GFS source.
+
+**3-layer selection (X-Plane allows only 3 cloud layers):** the low/mid/high
+decks are first **merged** where they overlap or nearly touch — a deep deck
+reported across adjacent bands becomes one continuous layer (strongest coverage
+wins) instead of two stacked ones. A convective storm takes a guaranteed slot
+and swallows any deck wholly inside its column; the remaining slots go to the
+decks with the greatest coverage × thickness, ordered bottom-to-top.
 
 ### Alternate source: ECMWF (+ optional ICON clouds)
 

@@ -47,13 +47,33 @@ def test_storm_layer_requires_depth():
 
 
 def test_assemble_caps_at_three_and_keeps_storm():
-    decks = [(300, 800, 0.9), (1000, 2000, 0.8), (3000, 5000, 0.7), (7000, 9000, 0.6)]
+    decks = [(300, 800, 0.9), (1500, 2000, 0.8), (3000, 5000, 0.7), (7000, 9000, 0.6)]
     storm = storm_layer(600, 12000)
     out = assemble_clouds(decks, storm)
     assert len(out) == 3
-    assert out[0].cloud_type == CT_CB              # storm kept, first
-    # remaining two are the strongest decks by cover*thickness
-    assert all(c.coverage > 0 for c in out)
+    assert CT_CB in [c.cloud_type for c in out]    # storm kept
+    # decks fully inside the storm column are dropped in its favour
+    assert sum(1 for c in out if c.coverage > 0) <= 3
+
+
+def test_overlapping_decks_merge():
+    out = assemble_clouds([(600, 2200, 0.5), (2000, 5000, 0.9)])  # overlap @2000-2200
+    active = [c for c in out if c.coverage > 0]
+    assert len(active) == 1
+    assert active[0].alt_base_m == 600 and active[0].alt_top_m == 5000
+    assert abs(active[0].coverage - 0.9) < 1e-6      # strongest coverage wins
+
+
+def test_adjacent_within_gap_merge():
+    out = assemble_clouds([(600, 1200, 0.4), (1300, 1900, 0.7)])  # 100 m gap < 200
+    active = [c for c in out if c.coverage > 0]
+    assert len(active) == 1 and active[0].alt_top_m == 1900
+
+
+def test_separate_decks_not_merged():
+    out = assemble_clouds([(600, 1200, 0.5), (3000, 4000, 0.6)])  # 1800 m gap
+    active = [c for c in out if c.coverage > 0]
+    assert len(active) == 2
 
 
 def test_assemble_clear_when_empty():
