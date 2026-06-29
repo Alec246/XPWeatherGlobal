@@ -64,12 +64,13 @@ static void set_done(wx_dl_status_t st, const char *msg)
 /* Format the grid argument "WxH" and the numeric args into argv strings. */
 static void format_args(double lat, double lon,
                         char *s_lat, char *s_lon, char *s_rad, char *s_grid,
-                        size_t n)
+                        char *s_res, size_t n)
 {
     snprintf(s_lat,  n, "%.5f", lat);
     snprintf(s_lon,  n, "%.5f", lon);
     snprintf(s_rad,  n, "%.1f", g_cfg.radius_nm);
     snprintf(s_grid, n, "%dx%d", g_cfg.grid_w, g_cfg.grid_h);
+    snprintf(s_res,  n, "%.4f", g_cfg.res_deg);
 }
 
 /* ---- platform process launch (runs ON the worker thread) ----------------- */
@@ -92,8 +93,8 @@ static void win_append_quoted(char *dst, size_t cap, const char *arg)
 
 static int run_sidecar(double lat, double lon, char *err, size_t errlen)
 {
-    char s_lat[32], s_lon[32], s_rad[32], s_grid[32];
-    format_args(lat, lon, s_lat, s_lon, s_rad, s_grid, sizeof(s_lat));
+    char s_lat[32], s_lon[32], s_rad[32], s_grid[32], s_res[32];
+    format_args(lat, lon, s_lat, s_lon, s_rad, s_grid, s_res, sizeof(s_lat));
 
     char cmd[4096]; cmd[0] = 0;
     win_append_quoted(cmd, sizeof(cmd), g_cfg.python);
@@ -104,6 +105,10 @@ static int run_sidecar(double lat, double lon, char *err, size_t errlen)
     win_append_quoted(cmd, sizeof(cmd), "--radius-nm"); win_append_quoted(cmd, sizeof(cmd), s_rad);
     win_append_quoted(cmd, sizeof(cmd), "--grid");      win_append_quoted(cmd, sizeof(cmd), s_grid);
     win_append_quoted(cmd, sizeof(cmd), "--out");       win_append_quoted(cmd, sizeof(cmd), g_cfg.out_path);
+    if (g_cfg.res_deg > 0.0f) {
+        win_append_quoted(cmd, sizeof(cmd), "--res-deg");
+        win_append_quoted(cmd, sizeof(cmd), s_res);
+    }
     if (g_cfg.cloud_source[0]) {
         win_append_quoted(cmd, sizeof(cmd), "--cloud-source");
         win_append_quoted(cmd, sizeof(cmd), g_cfg.cloud_source);
@@ -181,10 +186,10 @@ static char **build_child_env(void)
 
 static int run_sidecar(double lat, double lon, char *err, size_t errlen)
 {
-    char s_lat[32], s_lon[32], s_rad[32], s_grid[32];
-    format_args(lat, lon, s_lat, s_lon, s_rad, s_grid, sizeof(s_lat));
+    char s_lat[32], s_lon[32], s_rad[32], s_grid[32], s_res[32];
+    format_args(lat, lon, s_lat, s_lon, s_rad, s_grid, s_res, sizeof(s_lat));
 
-    char *argv[20]; int a = 0;
+    char *argv[24]; int a = 0;
     argv[a++] = g_cfg.python;
     if (g_cfg.use_module) { argv[a++] = (char *)"-m"; argv[a++] = (char *)"wxfetch"; }
     argv[a++] = (char *)"--lat";       argv[a++] = s_lat;
@@ -192,6 +197,9 @@ static int run_sidecar(double lat, double lon, char *err, size_t errlen)
     argv[a++] = (char *)"--radius-nm"; argv[a++] = s_rad;
     argv[a++] = (char *)"--grid";      argv[a++] = s_grid;
     argv[a++] = (char *)"--out";       argv[a++] = g_cfg.out_path;
+    if (g_cfg.res_deg > 0.0f) {
+        argv[a++] = (char *)"--res-deg"; argv[a++] = s_res;
+    }
     if (g_cfg.cloud_source[0]) {
         argv[a++] = (char *)"--cloud-source";
         argv[a++] = g_cfg.cloud_source;

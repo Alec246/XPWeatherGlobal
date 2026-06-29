@@ -67,6 +67,28 @@ DWD's time-invariant `CLAT`/`CLON` coordinate fields and does nearest-neighbour
 sampling. Selecting ICON needs outbound access to `opendata.dwd.de` from the sim
 machine. Toggle it in the menu or set `cloud_source=icon` in `wxweather.ini`.
 
+## Coverage & resolution
+
+The plugin fetches a box centred on the aircraft and recenters it as you fly
+(every 30 min, or after moving ~120 NM). Defaults (tunable in `wxweather.ini`):
+
+- **Area**: `area_radius_nm=150` → a ~300 × 300 NM box.
+- **Horizontal resolution**: `grid_res_deg=0.25` → samples at ECMWF's **native
+  0.25° grid**, snapped to the data lattice (one X-Plane report per GRIB cell,
+  no interpolation loss). At ~47° N that's roughly a 30 × 21 ≈ **630-point**
+  grid; the count scales with area and latitude and is capped at 64 per axis.
+  Set `grid_res_deg=0` to fall back to a fixed N×N grid.
+- **Vertical**: surface → 70,000 ft, with 13 wind + 13 temperature + 13
+  dewpoint layers and 3 cloud layers per point.
+- **Airports**: up to 64 inside the box get station weather (QNH).
+
+X-Plane's own limits cap the realised fidelity: weather is **regional** (around
+the aircraft, not global), clouds are always **3 layers**, temperatures snap to
+the sim's fixed altitude levels, and reports are **blended/aged** — so you won't
+read back exactly what you set. Each refresh issues one `XPLMSetWeatherAtLocation`
+per grid point in a single pre-flight callback, so a denser grid / larger area
+trades a brief refresh-time hitch for more spatial detail.
+
 ## Repository layout
 
 ```
@@ -109,6 +131,8 @@ Output: `build/ECMWFWeather/64/<platform>.xpl`.
    python=/usr/bin/python3
    pkg_parent=/full/path/to/ECMWFWeather/tools
    cloud_source=icon
+   grid_res_deg=0.25      # native ECMWF resolution; 0 = legacy fixed grid
+   area_radius_nm=150     # half-width of the covered box around the aircraft
    ```
    By default the plugin runs `python3` (`python` on Windows) with
    `PYTHONPATH` set to `<plugin>/tools`.
@@ -142,6 +166,9 @@ python -m wxfetch --lat 47.5 --lon -122.3 --radius-nm 250 --grid 9x9 \
 
 # clouds from DWD ICON instead of ECMWF:
 python -m wxfetch --lat 47.5 --lon -122.3 --cloud-source icon --out weather.wxgrid
+
+# native 0.25 deg sampling (one point per ECMWF cell) over a 150 NM box:
+python -m wxfetch --lat 47.5 --lon -122.3 --radius-nm 150 --res-deg 0.25 --out weather.wxgrid
 
 # no network — write a physically-plausible ISA grid to test the inject path:
 python -m wxfetch --lat 47.5 --lon -122.3 --synthetic --out weather.wxgrid

@@ -89,6 +89,36 @@ def test_build_grid_constant_field():
     assert centre.temp2m_c != WX_UNDEF
 
 
+def test_build_grid_res_snaps_to_lattice_and_caps():
+    from wxfetch.grid import build_grid_res
+    lats = np.linspace(60.0, 30.0, 121)   # 0.25 deg
+    lons = np.linspace(-140.0, -100.0, 161)
+    f = Fields(lats, lons)
+    for name in ("msl", "2t", "2d", "tp", "lcc", "mcc", "hcc", "swh", "mwd", "mwp"):
+        f.add_surface(name, np.ones((121, 161)))
+    for name in ("t", "u", "v", "gh", "r"):
+        for lv in (1000, 925, 850, 700, 600, 500, 400, 300, 250, 200, 150, 100, 50):
+            f.add_level(name, lv, np.ones((121, 161)))
+    g = build_grid_res(f, 47.5, -122.3, 150.0, 0.25, max_n=64)
+    # spacing equals the native resolution
+    assert abs(g.dlat - 0.25) < 1e-9 and abs(g.dlon - 0.25) < 1e-9
+    # origin snapped to the 0.25 lattice
+    assert abs((g.lat0 / 0.25) - round(g.lat0 / 0.25)) < 1e-6
+    assert abs((g.lon0 / 0.25) - round(g.lon0 / 0.25)) < 1e-6
+    # per-axis cap respected
+    assert g.grid_w <= 64 and g.grid_h <= 64
+    assert len(g.points) == g.grid_w * g.grid_h
+
+
+def test_build_grid_res_cap_clamps_huge_area():
+    from wxfetch.grid import build_grid_res
+    lats = np.linspace(89.0, -89.0, 100)
+    lons = np.linspace(-179.0, 179.0, 100)
+    f = Fields(lats, lons)
+    g = build_grid_res(f, 0.0, 0.0, 100000.0, 0.25, max_n=48)  # absurd radius
+    assert g.grid_w == 48 and g.grid_h == 48
+
+
 if __name__ == "__main__":
     import traceback
     failures = 0

@@ -14,6 +14,7 @@
  * See README.md for the data pipeline and setup.
  */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <math.h>
 
@@ -37,8 +38,10 @@
 /* Configuration / state                                                     */
 /* ------------------------------------------------------------------------- */
 
-#define WX_AREA_RADIUS_NM   250.0f   /* half-extent of the fetched area        */
-#define WX_GRID_N           9        /* 9x9 sample grid (maximum-fidelity)     */
+#define WX_AREA_RADIUS_NM   150.0f   /* half-extent of the fetched area        */
+#define WX_RES_DEG          0.25f    /* native ECMWF open-data resolution      */
+#define WX_GRID_N           9        /* fallback fixed grid (if res disabled)  */
+#define WX_MAX_N            64       /* cap on points per axis                  */
 #define WX_REFRESH_SECS     1800.0f  /* auto-refresh cadence                   */
 #define WX_MOVE_REFRESH_NM  120.0f   /* re-fetch after moving this far         */
 #define WX_LOOP_SECS        5.0f     /* flight-loop tick                       */
@@ -64,6 +67,8 @@ static char  g_log_path[1024];
 static char  g_python[1024];
 static char  g_pkg_parent[1024];
 static char  g_cloud_source[16] = "ecmwf";  /* "ecmwf" or "icon" */
+static float g_res_deg     = WX_RES_DEG;
+static float g_area_radius = WX_AREA_RADIUS_NM;
 
 static float  g_last_req_time = -1e9f;
 static double g_last_req_lat = 0, g_last_req_lon = 0;
@@ -135,6 +140,8 @@ static void read_overrides(const char *dir)
             if (strcmp(val, "icon") == 0 || strcmp(val, "ecmwf") == 0)
                 strncpy(g_cloud_source, val, sizeof(g_cloud_source)-1);
         }
+        else if (strcmp(key, "grid_res_deg") == 0)  { g_res_deg = (float)atof(val); }
+        else if (strcmp(key, "area_radius_nm") == 0){ g_area_radius = (float)atof(val); }
     }
     fclose(f);
     Log("loaded wxweather.ini overrides");
@@ -174,7 +181,8 @@ static void push_dl_config(void)
     dc.use_module = 1;
     dc.grid_w = WX_GRID_N;
     dc.grid_h = WX_GRID_N;
-    dc.radius_nm = WX_AREA_RADIUS_NM;
+    dc.radius_nm = g_area_radius;
+    dc.res_deg = g_res_deg;     /* >0 => sidecar samples at native resolution */
     wx_dl_init(&dc);
 }
 
@@ -197,9 +205,10 @@ static void load_and_apply(void)
     g_grid = fresh;
     g_have_grid = 1;
 
-    /* per-point effect radius from grid spacing so samples blend */
+    /* per-point effect radius ~0.7x spacing so neighbouring samples overlap
+     * slightly without smearing; floor kept low for native-resolution grids */
     float spacing_nm = fabsf(g_grid.dlat) * 60.0f;
-    g_apply_cfg.radius_nm = spacing_nm > 0 ? fmaxf(30.0f, spacing_nm * 0.75f) : 35.0f;
+    g_apply_cfg.radius_nm = spacing_nm > 0 ? fmaxf(6.0f, spacing_nm * 0.7f) : 35.0f;
 
     int calls = weather_apply_grid(&g_grid, &g_apply_cfg, g_first_apply);
     if (calls < 0) {

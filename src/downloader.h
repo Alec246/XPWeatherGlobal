@@ -33,8 +33,9 @@ typedef struct {
     char  log_path[1024];
     /* 1: invoke `python -m wxfetch ...`; 0: invoke `python` as a frozen exe. */
     int   use_module;
-    int   grid_w, grid_h;
+    int   grid_w, grid_h;   /* fallback fixed grid (used when res_deg <= 0)     */
     float radius_nm;
+    float res_deg;          /* native-resolution spacing; >0 passes --res-deg   */
     /* "ecmwf" or "icon"; passed to the sidecar as --cloud-source. Empty = omit. */
     char  cloud_source[16];
 } wx_dl_config_t;

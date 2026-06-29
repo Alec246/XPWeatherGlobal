@@ -31,7 +31,13 @@ def main(argv=None) -> int:
     ap.add_argument("--lat", type=float, required=True)
     ap.add_argument("--lon", type=float, required=True)
     ap.add_argument("--radius-nm", type=float, default=250.0)
-    ap.add_argument("--grid", type=_parse_grid, default=(9, 9))
+    ap.add_argument("--grid", type=_parse_grid, default=(9, 9),
+                    help="fixed NxH grid (used only when --res-deg is 0)")
+    ap.add_argument("--res-deg", type=float, default=0.0,
+                    help="sample at this native resolution in degrees "
+                         "(e.g. 0.25 for ECMWF open data); 0 = use --grid")
+    ap.add_argument("--max-n", type=int, default=64,
+                    help="cap on grid points per axis when --res-deg is set")
     ap.add_argument("--out", required=True, help="output .wxgrid path")
     ap.add_argument("--step", type=int, default=0, help="forecast step (hours)")
     ap.add_argument("--source", default="ecmwf", help="ecmwf-opendata source")
@@ -55,11 +61,15 @@ def main(argv=None) -> int:
             # Imported here so --help / --synthetic work without GRIB libs installed.
             from .download import retrieve_all
             from .decode import build_fields
-            from .grid import build_grid
+            from .grid import build_grid, build_grid_res
             with tempfile.TemporaryDirectory(prefix="wxfetch_") as tmp:
                 paths = retrieve_all(tmp, step=args.step, source=args.source)
                 fields = build_fields([paths.get("pl"), paths.get("sfc"), paths.get("wave")])
-                grid = build_grid(fields, args.lat, args.lon, args.radius_nm, gw, gh)
+                if args.res_deg > 0:
+                    grid = build_grid_res(fields, args.lat, args.lon,
+                                          args.radius_nm, args.res_deg, args.max_n)
+                else:
+                    grid = build_grid(fields, args.lat, args.lon, args.radius_nm, gw, gh)
                 if args.cloud_source == "icon":
                     from .icon import download_icon_clouds, IconClouds, apply_icon_clouds
                     icon_paths = download_icon_clouds(tmp, step=args.step)
@@ -70,7 +80,8 @@ def main(argv=None) -> int:
         print(f"wxfetch: ERROR {exc}", file=sys.stderr)
         return 1
 
-    print(f"wxfetch: wrote {args.out} ({gw}x{gh} grid)")
+    print(f"wxfetch: wrote {args.out} ({grid.grid_w}x{grid.grid_h} grid, "
+          f"{len(grid.points)} points)")
     if args.dump_json:
         with open(args.dump_json, "w") as fh:
             json.dump({"header": {k: getattr(grid, k) for k in
