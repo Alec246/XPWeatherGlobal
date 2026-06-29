@@ -110,6 +110,36 @@ def test_build_grid_res_snaps_to_lattice_and_caps():
     assert len(g.points) == g.grid_w * g.grid_h
 
 
+def test_jitter_deterministic_and_bounded():
+    from wxfetch.grid import _jitter
+    a1 = _jitter(3, 7, 0.4)
+    a2 = _jitter(3, 7, 0.4)
+    assert a1 == a2                              # deterministic (no shimmer)
+    assert _jitter(3, 8, 0.4) != a1             # varies per cell
+    for v in a1:
+        assert -0.2 <= v <= 0.2                 # within +/- frac/2
+    assert _jitter(3, 7, 0.0) == (0.0, 0.0)     # disabled
+
+
+def test_build_grid_res_jitter_moves_points_off_lattice():
+    from wxfetch.grid import build_grid_res
+    lats = np.linspace(60.0, 30.0, 121)
+    lons = np.linspace(-140.0, -100.0, 161)
+    f = Fields(lats, lons)
+    for name in ("msl", "2t", "2d", "tp", "lcc", "mcc", "hcc", "swh", "mwd", "mwp"):
+        f.add_surface(name, np.ones((121, 161)))
+    for name in ("t", "u", "v", "gh", "r"):
+        for lv in (1000, 925, 850, 700, 600, 500, 400, 300, 250, 200, 150, 100, 50):
+            f.add_level(name, lv, np.ones((121, 161)))
+    g0 = build_grid_res(f, 47.5, -122.3, 100.0, 0.25, jitter_frac=0.0)
+    gj = build_grid_res(f, 47.5, -122.3, 100.0, 0.25, jitter_frac=0.4)
+    assert g0.grid_w == gj.grid_w and g0.grid_h == gj.grid_h
+    # at least some points moved off the exact lattice
+    moved = sum(1 for a, b in zip(g0.points, gj.points)
+                if abs(a.lat - b.lat) > 1e-6 or abs(a.lon - b.lon) > 1e-6)
+    assert moved > 0
+
+
 def test_build_grid_res_cap_clamps_huge_area():
     from wxfetch.grid import build_grid_res
     lats = np.linspace(89.0, -89.0, 100)

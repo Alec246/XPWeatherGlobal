@@ -69,8 +69,11 @@ static char  g_pkg_parent[1024];
 static char  g_model[16]        = "gfs";    /* "gfs" or "ecmwf" (single source) */
 static char  g_cloud_source[16] = "ecmwf";  /* ECMWF-model clouds: ecmwf/icon/icon3d */
 static char  g_icon_mode[16]    = "icon";   /* which ICON mode the toggle uses */
-static float g_res_deg     = WX_RES_DEG;
-static float g_area_radius = WX_AREA_RADIUS_NM;
+static float g_res_deg      = WX_RES_DEG;
+static float g_area_radius  = WX_AREA_RADIUS_NM;
+static float g_radius_factor = 1.4f;   /* per-point effect radius / spacing;
+                                          >1 overlaps reports so X-Plane blends
+                                          them into organic (non-square) edges */
 
 static float  g_last_req_time = -1e9f;
 static double g_last_req_lat = 0, g_last_req_lon = 0;
@@ -152,6 +155,7 @@ static void read_overrides(const char *dir)
         }
         else if (strcmp(key, "grid_res_deg") == 0)  { g_res_deg = (float)atof(val); }
         else if (strcmp(key, "area_radius_nm") == 0){ g_area_radius = (float)atof(val); }
+        else if (strcmp(key, "radius_factor") == 0) { g_radius_factor = (float)atof(val); }
     }
     fclose(f);
     Log("loaded wxweather.ini overrides");
@@ -216,10 +220,12 @@ static void load_and_apply(void)
     g_grid = fresh;
     g_have_grid = 1;
 
-    /* per-point effect radius ~0.7x spacing so neighbouring samples overlap
-     * slightly without smearing; floor kept low for native-resolution grids */
+    /* per-point effect radius = radius_factor x spacing. >1 makes neighbouring
+     * reports overlap so X-Plane blends them into smooth, organic edges instead
+     * of hard per-cell squares. */
     float spacing_nm = fabsf(g_grid.dlat) * 60.0f;
-    g_apply_cfg.radius_nm = spacing_nm > 0 ? fmaxf(6.0f, spacing_nm * 0.7f) : 35.0f;
+    g_apply_cfg.radius_nm = spacing_nm > 0 ? fmaxf(8.0f, spacing_nm * g_radius_factor)
+                                           : 35.0f;
 
     int calls = weather_apply_grid(&g_grid, &g_apply_cfg, g_first_apply);
     if (calls < 0) {

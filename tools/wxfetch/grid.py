@@ -204,32 +204,50 @@ def build_grid(fields: Fields, center_lat: float, center_lon: float,
                 dlat=dlat, dlon=dlon, points=points)
 
 
+def _jitter(r: int, c: int, frac: float):
+    """Deterministic per-cell offset in [-frac/2, +frac/2] (two independent
+    components). Deterministic so the grid is stable between refreshes (no
+    shimmering), but breaks the axis-aligned lattice so cloud boundaries look
+    organic instead of square."""
+    if frac <= 0.0:
+        return 0.0, 0.0
+    h = ((r * 73856093) ^ (c * 19349663)) & 0xFFFFFFFF
+    a = ((h % 1000) / 1000.0) - 0.5
+    b = (((h // 1000) % 1000) / 1000.0) - 0.5
+    return a * frac, b * frac
+
+
 def build_grid_res(fields: Fields, center_lat: float, center_lon: float,
-                   radius_nm: float, res_deg: float, max_n: int = 64) -> Grid:
-    """Build a grid at the data's native resolution: spacing = res_deg, snapped
-    to the GRIB node lattice (multiples of res_deg) so each sample lands on a
-    real data point. Counts per axis are capped at max_n to bound the number of
-    XPLMSetWeatherAtLocation calls. With ECMWF open data use res_deg=0.25."""
+                   radius_nm: float, res_deg: float, max_n: int = 64,
+                   jitter_frac: float = 0.0, oversample: int = 1) -> Grid:
+    """Build a grid near the data's native resolution. spacing = res_deg /
+    oversample. Points are optionally jittered off the lattice (jitter_frac of a
+    cell) so X-Plane's per-report cells don't form visible squares; bilinear
+    sampling between data nodes then yields smooth gradients. Counts per axis are
+    capped at max_n. With ECMWF/GFS use res_deg=0.25."""
+    eff = res_deg / max(1, int(oversample))
     half_lat = radius_nm / NM_PER_DEG_LAT
     coslat = max(0.2, math.cos(math.radians(center_lat)))
     half_lon = radius_nm / (NM_PER_DEG_LAT * coslat)
 
-    # snap the origin to the data lattice
-    lat0 = math.floor((center_lat - half_lat) / res_deg) * res_deg
-    lon0 = math.floor((center_lon - half_lon) / res_deg) * res_deg
+    lat0 = math.floor((center_lat - half_lat) / eff) * eff
+    lon0 = math.floor((center_lon - half_lon) / eff) * eff
 
-    nlat = int(math.floor((2 * half_lat) / res_deg)) + 1
-    nlon = int(math.floor((2 * half_lon) / res_deg)) + 1
+    nlat = int(math.floor((2 * half_lat) / eff)) + 1
+    nlon = int(math.floor((2 * half_lon) / eff)) + 1
     nlat = max(1, min(nlat, max_n))
     nlon = max(1, min(nlon, max_n))
 
     points = []
     for r in range(nlat):
         for c in range(nlon):
-            points.append(build_point(fields, lat0 + res_deg * r, lon0 + res_deg * c))
+            jlat, jlon = _jitter(r, c, jitter_frac)
+            points.append(build_point(fields,
+                                      lat0 + eff * r + jlat * eff,
+                                      lon0 + eff * c + jlon * eff))
 
     return Grid(grid_w=nlon, grid_h=nlat, lat0=lat0, lon0=lon0,
-                dlat=res_deg, dlon=res_deg, points=points)
+                dlat=eff, dlon=eff, points=points)
 
 
 def build_synthetic_grid(center_lat: float, center_lon: float,

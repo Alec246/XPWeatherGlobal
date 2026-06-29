@@ -45,6 +45,12 @@ def main(argv=None) -> int:
                          "(e.g. 0.25 for ECMWF open data); 0 = use --grid")
     ap.add_argument("--max-n", type=int, default=64,
                     help="cap on grid points per axis when --res-deg is set")
+    ap.add_argument("--jitter", type=float, default=0.4,
+                    help="offset sample points up to this fraction of a cell off "
+                         "the lattice for organic (non-square) cloud edges; 0 = off")
+    ap.add_argument("--oversample", type=int, default=1,
+                    help="sample this many points per data cell per axis "
+                         "(finer gradients, more points)")
     ap.add_argument("--out", required=True, help="output .wxgrid path")
     ap.add_argument("--step", type=int, default=0, help="forecast step (hours)")
     ap.add_argument("--model", choices=["gfs", "ecmwf"], default="gfs",
@@ -81,7 +87,8 @@ def main(argv=None) -> int:
                 fields = build_gfs_fields(gp)
                 if args.res_deg > 0:
                     grid = build_grid_res(fields, args.lat, args.lon,
-                                          args.radius_nm, args.res_deg, args.max_n)
+                                          args.radius_nm, args.res_deg, args.max_n,
+                                          jitter_frac=args.jitter, oversample=args.oversample)
                 else:
                     grid = build_grid(fields, args.lat, args.lon, args.radius_nm, gw, gh)
                 apply_gfs_clouds_extras(grid, fields)
@@ -96,7 +103,8 @@ def main(argv=None) -> int:
                 fields = build_fields([paths.get("pl"), paths.get("sfc"), paths.get("wave")])
                 if args.res_deg > 0:
                     grid = build_grid_res(fields, args.lat, args.lon,
-                                          args.radius_nm, args.res_deg, args.max_n)
+                                          args.radius_nm, args.res_deg, args.max_n,
+                                          jitter_frac=args.jitter, oversample=args.oversample)
                 else:
                     grid = build_grid(fields, args.lat, args.lon, args.radius_nm, gw, gh)
                 if args.cloud_source == "icon":
