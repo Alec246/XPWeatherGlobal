@@ -13,7 +13,13 @@ import json
 import os
 import sys
 import tempfile
+import warnings
 from dataclasses import asdict
+
+# cfgrib/xarray emit noisy Future/UserWarnings when merging multi-type GRIB;
+# they're harmless for our use and would otherwise clutter wxfetch.log.
+warnings.filterwarnings("ignore", category=FutureWarning)
+warnings.filterwarnings("ignore", category=UserWarning, module=r"cfgrib.*")
 
 from . import __version__
 from .writer import Grid, write_grid
