@@ -36,7 +36,8 @@ add_library(${PLUGIN_NAME} MODULE
     src/plugin.c
     src/wxgrid.c
     src/weather_apply.c
-    src/downloader.c)
+    src/downloader.c
+    src/gui.c)
 
 target_include_directories(${PLUGIN_NAME} PRIVATE
     "${XPSDK_DIR}/CHeaders/XPLM"

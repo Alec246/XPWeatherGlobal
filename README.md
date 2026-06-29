@@ -75,6 +75,8 @@ src/                 C plugin
   wxgrid.{c,h}         .wxgrid binary reader (format spec in the header)
   weather_apply.{c,h}  map a grid -> XPLMWeatherInfo_t and call the SDK
   downloader.{c,h}     cross-platform async spawn of the sidecar
+  app.h                controller interface shared by menu + GUI
+  gui.{c,h}            in-sim XPWidgets control panel
 tools/wxfetch/       Python sidecar (download + decode + write .wxgrid)
   download.py decode.py grid.py writer.py __main__.py
   tests/             grid-math unit tests + C round-trip test
@@ -118,7 +120,16 @@ In X-Plane: **Plugins → ECMWF Weather**
 - **Auto-refresh** — re-fetch every 30 min or after the aircraft moves ~120 NM.
 - **Clouds from ICON (DWD)** — toggle clouds between ECMWF and DWD ICON.
 - **Refresh now** — force a fetch/apply.
+- **Control panel** — open the in-sim GUI window (below).
 - **Log status** — write current state to `Log.txt`.
+
+### Control panel (GUI)
+
+**Plugins → ECMWF Weather → Control panel** opens a floating window (XPWidgets)
+with checkboxes for *Enable injection*, *Auto-refresh* and *Clouds from ICON*, a
+*Refresh now* button, and a live status readout (downloader state, grid loaded,
+last result). The window and the menu stay in sync — toggling one updates the
+other. Close it with its close box; reopen from the menu.
 
 All activity is logged to `Log.txt` with the `ECMWFWx:` prefix.
 

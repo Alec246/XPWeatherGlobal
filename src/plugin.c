@@ -30,6 +30,8 @@
 #include "wxgrid.h"
 #include "weather_apply.h"
 #include "downloader.h"
+#include "app.h"
+#include "gui.h"
 
 /* ------------------------------------------------------------------------- */
 /* Configuration / state                                                     */
@@ -66,6 +68,7 @@ static char  g_cloud_source[16] = "ecmwf";  /* "ecmwf" or "icon" */
 static float  g_last_req_time = -1e9f;
 static double g_last_req_lat = 0, g_last_req_lon = 0;
 static int    g_pending_apply = 0;  /* a fresh file is waiting to be applied   */
+static char   g_last_status[160] = "idle";  /* last apply/error summary        */
 
 /* Menu item indices for check marks. */
 static int g_mi_enable = -1, g_mi_auto = -1, g_mi_icon = -1;
@@ -184,6 +187,8 @@ static void load_and_apply(void)
         char b[256];
         snprintf(b, sizeof(b), "load failed: %s", wxgrid_strerror(rc));
         Log(b);
+        snprintf(g_last_status, sizeof(g_last_status), "load failed: %s",
+                 wxgrid_strerror(rc));
         return;
     }
 
@@ -199,11 +204,15 @@ static void load_and_apply(void)
     int calls = weather_apply_grid(&g_grid, &g_apply_cfg, g_first_apply);
     if (calls < 0) {
         Log("XPLMSetWeather* unavailable - build/run needs X-Plane 12.1.0+ (XPLM420)");
+        snprintf(g_last_status, sizeof(g_last_status),
+                 "ERROR: needs X-Plane 12.1.0+ (XPLM420)");
     } else {
         char b[256];
         snprintf(b, sizeof(b), "applied %d points (%dx%d grid), radius %.0f NM, immediate=%d",
                  calls, g_grid.grid_w, g_grid.grid_h, g_apply_cfg.radius_nm, g_first_apply);
         Log(b);
+        snprintf(g_last_status, sizeof(g_last_status),
+                 "applied %d pts (%dx%d)", calls, g_grid.grid_w, g_grid.grid_h);
         g_first_apply = 0;
     }
 }
@@ -248,6 +257,9 @@ static void kick_download(double lat, double lon, const char *why)
 static float loop_cb(float a, float b, int c, void *r)
 {
     (void)a; (void)b; (void)c; (void)r;
+
+    gui_tick();   /* keep the panel in sync even while disabled */
+
     if (!g_enabled) return WX_LOOP_SECS;
 
     /* 1. consume a finished download */
@@ -258,6 +270,7 @@ static float loop_cb(float a, float b, int c, void *r)
         g_pending_apply = 1;
     } else if (st == WX_DL_DONE_ERR) {
         char x[300]; snprintf(x, sizeof(x), "download failed: %s", msg); Log(x);
+        snprintf(g_last_status, sizeof(g_last_status), "download failed: %.120s", msg);
         log_sidecar_tail();
     }
 
@@ -305,32 +318,83 @@ static void refresh_menu_checks(void)
                                                               : xplm_Menu_Unchecked);
 }
 
+/* ------------------------------------------------------------------------- */
+/* Controller (app.h) - shared by the menu and the GUI panel                  */
+/* ------------------------------------------------------------------------- */
+
+int app_enabled(void) { return g_enabled; }
+int app_auto(void)    { return g_auto; }
+int app_cloud_icon(void) { return strcmp(g_cloud_source, "icon") == 0; }
+
+void app_set_enabled(int on)
+{
+    on = !!on;
+    if (on == g_enabled) return;
+    g_enabled = on;
+    Log(on ? "injection ENABLED" : "injection DISABLED");
+    if (on) g_force_refresh = 1;
+    refresh_menu_checks();
+}
+
+void app_set_auto(int on)
+{
+    on = !!on;
+    if (on == g_auto) return;
+    g_auto = on;
+    Log(on ? "auto-refresh ON" : "auto-refresh OFF");
+    refresh_menu_checks();
+}
+
+void app_set_cloud_icon(int icon)
+{
+    icon = !!icon;
+    if (icon == app_cloud_icon()) return;
+    strncpy(g_cloud_source, icon ? "icon" : "ecmwf", sizeof(g_cloud_source) - 1);
+    g_cloud_source[sizeof(g_cloud_source) - 1] = 0;
+    push_dl_config();
+    Log(icon ? "cloud source: ICON (DWD)" : "cloud source: ECMWF");
+    if (g_enabled) g_force_refresh = 1;
+    refresh_menu_checks();
+}
+
+void app_refresh_now(void)
+{
+    if (!g_enabled) { g_enabled = 1; Log("injection ENABLED (via refresh)"); }
+    g_force_refresh = 1;
+    Log("manual refresh requested");
+    refresh_menu_checks();
+}
+
+void app_status_text(char *buf, int len)
+{
+    snprintf(buf, len,
+             "Injection: %s\n"
+             "Auto-refresh: %s\n"
+             "Clouds: %s\n"
+             "Downloader: %s\n"
+             "Grid: %s\n"
+             "Last: %.90s",
+             g_enabled ? "ON" : "OFF",
+             g_auto ? "ON" : "OFF",
+             app_cloud_icon() ? "ICON (DWD)" : "ECMWF",
+             wx_dl_busy() ? "working..." : "idle",
+             g_have_grid ? "loaded" : "none",
+             g_last_status);
+}
+
 static void menu_cb(void *mref, void *iref)
 {
     (void)mref;
     const char *id = (const char *)iref;
-    if (strcmp(id, "enable") == 0) {
-        g_enabled = !g_enabled;
-        Log(g_enabled ? "injection ENABLED" : "injection DISABLED");
-        if (g_enabled) g_force_refresh = 1;   /* fetch right away */
-    } else if (strcmp(id, "auto") == 0) {
-        g_auto = !g_auto;
-        Log(g_auto ? "auto-refresh ON" : "auto-refresh OFF");
-    } else if (strcmp(id, "icon") == 0) {
-        int icon = strcmp(g_cloud_source, "icon") == 0;
-        strncpy(g_cloud_source, icon ? "ecmwf" : "icon", sizeof(g_cloud_source) - 1);
-        g_cloud_source[sizeof(g_cloud_source) - 1] = 0;
-        push_dl_config();
-        Log(icon ? "cloud source: ECMWF" : "cloud source: ICON (DWD)");
-        if (g_enabled) g_force_refresh = 1;
-    } else if (strcmp(id, "refresh") == 0) {
-        if (!g_enabled) { g_enabled = 1; Log("injection ENABLED (via refresh)"); }
-        g_force_refresh = 1;
-        Log("manual refresh requested");
-    } else if (strcmp(id, "status") == 0) {
+    if (strcmp(id, "enable") == 0)       app_set_enabled(!app_enabled());
+    else if (strcmp(id, "auto") == 0)    app_set_auto(!app_auto());
+    else if (strcmp(id, "icon") == 0)    app_set_cloud_icon(!app_cloud_icon());
+    else if (strcmp(id, "refresh") == 0) app_refresh_now();
+    else if (strcmp(id, "panel") == 0)   gui_toggle();
+    else if (strcmp(id, "status") == 0) {
         char b[256];
         snprintf(b, sizeof(b),
-                 "status: enabled=%d auto=%d clouds=%s busy=%d have_grid=%d python=%.140s",
+                 "status: enabled=%d auto=%d clouds=%s busy=%d have_grid=%d python=%.130s",
                  g_enabled, g_auto, g_cloud_source, wx_dl_busy(), g_have_grid, g_python);
         Log(b);
     }
@@ -355,8 +419,11 @@ PLUGIN_API int XPluginStart(char *outName, char *outSig, char *outDesc)
     g_mi_enable = XPLMAppendMenuItem(g_menu, "Enable injection", (void *)"enable", 0);
     g_mi_auto   = XPLMAppendMenuItem(g_menu, "Auto-refresh",     (void *)"auto",   0);
     g_mi_icon   = XPLMAppendMenuItem(g_menu, "Clouds from ICON (DWD)", (void *)"icon", 0);
-    XPLMAppendMenuItem(g_menu, "Refresh now", (void *)"refresh", 0);
-    XPLMAppendMenuItem(g_menu, "Log status",  (void *)"status",  0);
+    XPLMAppendMenuItem(g_menu, "Refresh now",   (void *)"refresh", 0);
+    XPLMAppendMenuItem(g_menu, "Control panel", (void *)"panel",   0);
+    XPLMAppendMenuItem(g_menu, "Log status",    (void *)"status",  0);
+
+    gui_create();
 
     Log("XPluginStart");
     return 1;
@@ -364,6 +431,7 @@ PLUGIN_API int XPluginStart(char *outName, char *outSig, char *outDesc)
 
 PLUGIN_API void XPluginStop(void)
 {
+    gui_destroy();
     if (g_menu) { XPLMDestroyMenu(g_menu); g_menu = NULL; }
     wx_dl_shutdown();
     if (g_have_grid) { wxgrid_free(&g_grid); g_have_grid = 0; }
