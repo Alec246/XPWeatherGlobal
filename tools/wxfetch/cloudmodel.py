@@ -40,6 +40,31 @@ def cloud_type_for(base_m: float, cover: float = 1.0) -> float:
     return CT_STRATUS if (cover is not None and cover >= 0.85) else CT_CUMULUS
 
 
+def classify_cloud_type(base_m: float, cover: float,
+                        liquid: float, ice: float, cape: float) -> float:
+    """Blended cloud_type (0..2) from cloud condensate phase + instability.
+
+    - ice-dominated condensate  -> toward Cirrus (0)
+    - liquid + unstable (CAPE) or broken low cloud -> toward Cumulus (2)
+    - liquid + stable/overcast  -> Stratus (1)
+    Returns a fractional value (the enum is blendable). Convective Cb (3) is set
+    separately by storm_layer. Falls back to cloud_type_for when no condensate
+    info is available.
+    """
+    total = (liquid or 0.0) + (ice or 0.0)
+    if total < 1e-9:
+        return cloud_type_for(base_m, cover)
+    ice_frac = (ice or 0.0) / total
+    cape_norm = max(0.0, min(1.0, (cape or 0.0) / 2500.0))
+    broken = max(0.0, min(1.0, (0.85 - cover) / 0.85)) if base_m < 2000.0 else 0.0
+    cumulus_tend = max(0.0, min(1.0, 0.6 * cape_norm + 0.4 * broken))
+    rem = 1.0 - ice_frac                      # non-ice share
+    stratus_w = rem * (1.0 - cumulus_tend)
+    cumulus_w = rem * cumulus_tend
+    # weighted average over enum values (Cirrus 0, Stratus 1, Cumulus 2)
+    return CT_STRATUS * stratus_w + CT_CUMULUS * cumulus_w
+
+
 def profile_to_decks(heights_m, clc_frac, thresh: float = 0.10) -> List[Deck]:
     """Group a vertical cloud-cover profile into contiguous decks.
 
@@ -92,13 +117,18 @@ def _deck_score(c: Cloud) -> float:
     return c.coverage * max(100.0, c.alt_top_m - c.alt_base_m)
 
 
-def assemble_clouds(decks: List[Deck], storm: Optional[Cloud] = None) -> List[Cloud]:
+def assemble_clouds(decks: List[Deck], storm: Optional[Cloud] = None,
+                    type_fn=None) -> List[Cloud]:
     """Reduce decks (+ optional storm) to exactly 3 X-Plane cloud layers.
 
     The storm always keeps a slot; remaining slots go to the decks with the
     greatest coverage x thickness. Empty slots are returned as clear layers.
+
+    type_fn(base, top, cover) -> float lets the caller assign cloud_type (e.g.
+    from condensate phase); defaults to the altitude/coverage heuristic.
     """
-    clouds = [Cloud(cloud_type=cloud_type_for(b, cov), coverage=cov,
+    tf = type_fn or (lambda b, t, cov: cloud_type_for(b, cov))
+    clouds = [Cloud(cloud_type=tf(b, t, cov), coverage=cov,
                     alt_base_m=b, alt_top_m=t) for (b, t, cov) in decks]
     clouds.sort(key=_deck_score, reverse=True)
 

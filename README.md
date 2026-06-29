@@ -220,7 +220,9 @@ watch `Log.txt` for `applied N points …`.
   clouds at **3 layers**, so the profile is reduced to the 3 most significant
   decks. It is bandwidth-heavy (one global file per model level per refresh).
 - **`cloud_type`** uses X-Plane's enum (`0 Cirrus / 1 Stratus / 2 Cumulus /
-  3 Cumulonimbus`): high→Cirrus, mid→Stratus, low overcast→Stratus / low
-  broken→Cumulus, convective→Cb. The low Stratus-vs-Cumulus split is by coverage
-  (refining it from GFS cloud condensate phase is a possible upgrade).
+  3 Cumulonimbus`, blendable floats). Under GFS it is classified from **cloud
+  condensate phase** (`CLWMR` liquid vs `ICMR` ice) and **CAPE**: ice-dominated →
+  Cirrus, liquid + unstable/broken → Cumulus, liquid + stable/overcast →
+  Stratus, deep convection → Cb. ECMWF/ICON fall back to an altitude/coverage
+  heuristic.
 - The SDK headers/libraries and generated `*.wxgrid` files are gitignored.

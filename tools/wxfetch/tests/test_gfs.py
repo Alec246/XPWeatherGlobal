@@ -69,6 +69,22 @@ def test_gfs_storm_from_convective():
     assert 0.2 < g.points[0].precip_rate < 0.4   # 2.9 mm/hr /10 ~ 0.29
 
 
+def test_gfs_ice_band_classified_cirrus():
+    g = _grid_1pt()
+    # a high deck with ICE condensate -> should classify toward Cirrus (~0)
+    f = _const_fields(40.0, -100.0,
+                      lcdc=0.0, mcdc=0.0, hcdc=70.0,
+                      p_hcb=30000.0, p_hct=20000.0,   # ~9-11 km
+                      vis=20000.0, prate=0.0, cape=0.0)
+    for lv in (300, 250, 200):
+        f.add_level("gh", lv, np.full((3, 3), {300: 9200, 250: 10400, 200: 11800}[lv]))
+        f.add_level("clwmr", lv, np.full((3, 3), 0.0))
+        f.add_level("icmr", lv, np.full((3, 3), 5e-5))
+    apply_gfs_clouds_extras(g, f)
+    deck = max(g.points[0].clouds, key=lambda c: c.coverage)
+    assert deck.cloud_type < 0.4        # Cirrus-ish from ice phase
+
+
 if __name__ == "__main__":
     import traceback
     fails = 0

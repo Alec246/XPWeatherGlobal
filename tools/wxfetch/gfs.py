@@ -32,13 +32,15 @@ import numpy as np
 
 from .grid import Fields
 from .writer import Grid, WX_UNDEF
-from .cloudmodel import assemble_clouds, storm_layer
+from .cloudmodel import assemble_clouds, storm_layer, classify_cloud_type
 from .writer import PRESSURE_LEVELS_HPA
 
 NOMADS = "https://nomads.ncep.noaa.gov/cgi-bin/filter_gfs_0p25.pl"
 
-# isobaric profile variables -> canonical Fields level names
-PL_VARS = {"TMP": "t", "UGRD": "u", "VGRD": "v", "HGT": "gh", "RH": "r"}
+# isobaric profile variables -> canonical Fields level names.
+# CLWMR/ICMR are cloud liquid/ice mixing ratios used to classify cloud type.
+PL_VARS = {"TMP": "t", "UGRD": "u", "VGRD": "v", "HGT": "gh", "RH": "r",
+           "CLWMR": "clwmr", "ICMR": "icmr"}
 
 # cfgrib pressure-of-cloud-surface typeOfLevel -> our key
 CLOUD_PRES_TOL = {
@@ -77,7 +79,7 @@ def _nomads_url(cycle: datetime, step: int,
         ("leftlon", f"{lon360(lon - half_lon):.3f}"),
         ("rightlon", f"{lon360(lon + half_lon):.3f}"),
     ]
-    for v in ("TMP", "UGRD", "VGRD", "HGT", "RH", "PRMSL", "DPT",
+    for v in ("TMP", "UGRD", "VGRD", "HGT", "RH", "CLWMR", "ICMR", "PRMSL", "DPT",
               "VIS", "PRATE", "GUST", "CAPE", "LCDC", "MCDC", "HCDC", "PRES"):
         params.append((f"var_{v}", "on"))
     for lv in PRESSURE_LEVELS_HPA:
@@ -219,7 +221,31 @@ def apply_gfs_clouds_extras(grid: Grid, fields: Fields, log=print) -> int:
             if d:
                 decks.append(d)
         storm = storm_layer(pres_to_alt_m(s("p_ccb")), pres_to_alt_m(s("p_cct")))
-        pt.clouds = assemble_clouds(decks, storm)
+
+        # cloud-type classification from condensate phase + CAPE: build this
+        # point's vertical (altitude, liquid, ice) profile once.
+        cape = s("cape")
+        prof = []
+        for lv in PRESSURE_LEVELS_HPA:
+            a = fields.sample_level("gh", lv, pt.lat, pt.lon)
+            if a == WX_UNDEF:
+                continue
+            lw = fields.sample_level("clwmr", lv, pt.lat, pt.lon)
+            iw = fields.sample_level("icmr", lv, pt.lat, pt.lon)
+            prof.append((a, max(0.0, 0.0 if lw == WX_UNDEF else lw),
+                         max(0.0, 0.0 if iw == WX_UNDEF else iw)))
+
+        def type_fn(base, top, cover, _prof=prof, _cape=cape):
+            liq = ice = 0.0
+            for a, lw, iw in _prof:
+                if base - 200.0 <= a <= top + 200.0:
+                    liq += lw
+                    ice += iw
+            c = WX_UNDEF if _cape != _cape else _cape
+            return classify_cloud_type(base, cover, liq, ice,
+                                       0.0 if c == WX_UNDEF else c)
+
+        pt.clouds = assemble_clouds(decks, storm, type_fn=type_fn)
 
         vis = s("vis")
         pt.visibility_m = vis if vis not in (None, WX_UNDEF) and vis == vis else WX_UNDEF

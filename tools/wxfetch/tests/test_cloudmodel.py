@@ -7,7 +7,8 @@ import numpy as np
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")))
 
 from wxfetch.cloudmodel import (CT_CIRRUS, CT_CUMULUS, CT_STRATUS, CT_CB,
-                                assemble_clouds, profile_to_decks, storm_layer)
+                                assemble_clouds, classify_cloud_type,
+                                cloud_type_for, profile_to_decks, storm_layer)
 from wxfetch.writer import WX_UNDEF
 
 
@@ -70,6 +71,31 @@ def test_ctype_by_altitude():
 def test_low_overcast_is_stratus():
     out = assemble_clouds([(400, 900, 0.95)])
     assert out[0].cloud_type == CT_STRATUS
+
+
+def test_classify_ice_is_cirrus():
+    t = classify_cloud_type(9000, 0.5, liquid=0.0, ice=1e-4, cape=0.0)
+    assert t < 0.3                      # near Cirrus
+
+
+def test_classify_liquid_stable_is_stratus():
+    t = classify_cloud_type(1000, 0.95, liquid=1e-4, ice=0.0, cape=0.0)
+    assert abs(t - CT_STRATUS) < 0.2
+
+
+def test_classify_liquid_convective_is_cumulus():
+    t = classify_cloud_type(1000, 0.4, liquid=1e-4, ice=0.0, cape=2500.0)
+    assert t > 1.5                      # toward Cumulus
+
+
+def test_classify_no_condensate_falls_back():
+    t = classify_cloud_type(8000, 0.5, liquid=0.0, ice=0.0, cape=0.0)
+    assert t == cloud_type_for(8000, 0.5)   # falls back to altitude heuristic
+
+
+def test_assemble_type_fn_used():
+    out = assemble_clouds([(400, 900, 0.5)], type_fn=lambda b, t, c: 2.0)
+    assert out[0].cloud_type == 2.0
 
 
 if __name__ == "__main__":
