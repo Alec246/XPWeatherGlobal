@@ -201,6 +201,21 @@ with checkboxes for *Enable injection*, *Auto-refresh* and *Clouds from ICON*, a
 last result). The window and the menu stay in sync — toggling one updates the
 other. Close it with its close box; reopen from the menu.
 
+### Weather overlay maps
+
+**Plugins → ECMWF Weather → Render weather maps** makes the sidecar additionally
+render **color-coded overlay images** of every field in the covered area — low/
+mid/high cloud cover, cloud base/top, 2 m temperature & dewpoint, MSLP,
+visibility, precip rate, CAPE, and wind speed / temperature at several pressure
+levels — each as its own PNG with a color scale, lat/lon axes and the aircraft
+marker. **Open maps folder** opens them in your OS image viewer (second monitor
+friendly), and you pick whichever overlay you want.
+
+This runs out-of-process (matplotlib) rather than drawing inside the 3-D
+cockpit, because X-Plane 12's Vulkan/Metal renderer doesn't allow plugins to
+draw OpenGL heatmaps reliably in-sim. Needs `matplotlib` (`pip install
+matplotlib`); enable with `maps=1` in `wxweather.ini` or the menu toggle.
+
 All activity is logged to `Log.txt` with the `ECMWFWx:` prefix.
 
 ### Sidecar by hand / offline test

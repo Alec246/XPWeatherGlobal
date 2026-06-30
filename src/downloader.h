@@ -39,6 +39,7 @@ typedef struct {
     float jitter;           /* sample-point jitter (fraction of a cell)          */
     int   oversample;       /* points per data cell per axis (>=1)               */
     int   cloud_smooth;     /* GFS cloud-field smoothing passes (0 = off)         */
+    char  maps_dir[1024];   /* if non-empty, sidecar renders overlay PNGs here    */
     char  model[16];        /* "gfs" or "ecmwf"; passed as --model. Empty = omit */
     /* "ecmwf" or "icon"; passed to the sidecar as --cloud-source. Empty = omit. */
     char  cloud_source[16];
@@ -66,6 +67,9 @@ wx_dl_status_t wx_dl_poll(char *msg, int msglen);
 
 /* Join any running worker and release resources. Call from XPluginStop. */
 void wx_dl_shutdown(void);
+
+/* Open a file/folder in the OS default handler (xdg-open / open / explorer). */
+void wx_open_path(const char *path);
 
 #ifdef __cplusplus
 }

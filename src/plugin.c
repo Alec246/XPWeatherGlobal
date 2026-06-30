@@ -64,6 +64,8 @@ static wx_apply_config_t g_apply_cfg;
 
 static char  g_out_path[1024];
 static char  g_log_path[1024];
+static char  g_maps_dir[1024];
+static int   g_maps = 0;               /* render overlay PNGs each refresh */
 static char  g_python[1024];
 static char  g_pkg_parent[1024];
 static char  g_model[16]        = "gfs";    /* "gfs" or "ecmwf" (single source) */
@@ -84,7 +86,7 @@ static int    g_pending_apply = 0;  /* a fresh file is waiting to be applied   *
 static char   g_last_status[160] = "idle";  /* last apply/error summary        */
 
 /* Menu item indices for check marks. */
-static int g_mi_enable = -1, g_mi_auto = -1, g_mi_icon = -1;
+static int g_mi_enable = -1, g_mi_auto = -1, g_mi_icon = -1, g_mi_maps = -1;
 
 /* ------------------------------------------------------------------------- */
 /* Helpers                                                                   */
@@ -162,6 +164,7 @@ static void read_overrides(const char *dir)
         else if (strcmp(key, "jitter") == 0)        { g_jitter = (float)atof(val); }
         else if (strcmp(key, "oversample") == 0)     { g_oversample = atoi(val); }
         else if (strcmp(key, "cloud_smooth") == 0)   { g_cloud_smooth = atoi(val); }
+        else if (strcmp(key, "maps") == 0)           { g_maps = atoi(val); }
     }
     fclose(f);
     Log("loaded wxweather.ini overrides");
@@ -176,6 +179,7 @@ static void configure_paths(void)
 
     snprintf(g_out_path, sizeof(g_out_path), "%s/weather.wxgrid", dir);
     snprintf(g_log_path, sizeof(g_log_path), "%s/wxfetch.log", dir);
+    snprintf(g_maps_dir, sizeof(g_maps_dir), "%s/maps", dir);
     snprintf(g_pkg_parent, sizeof(g_pkg_parent), "%s/tools", dir);
 #if IBM
     strncpy(g_python, "python", sizeof(g_python) - 1);
@@ -207,6 +211,7 @@ static void push_dl_config(void)
     dc.jitter = g_jitter;
     dc.oversample = g_oversample;
     dc.cloud_smooth = g_cloud_smooth;
+    if (g_maps) strncpy(dc.maps_dir, g_maps_dir, sizeof(dc.maps_dir) - 1);
     wx_dl_init(&dc);
 }
 
@@ -350,6 +355,9 @@ static void refresh_menu_checks(void)
     if (g_mi_icon >= 0)
         XPLMCheckMenuItem(g_menu, g_mi_icon,
                           app_cloud_icon() ? xplm_Menu_Checked : xplm_Menu_Unchecked);
+    if (g_mi_maps >= 0)
+        XPLMCheckMenuItem(g_menu, g_mi_maps,
+                          g_maps ? xplm_Menu_Checked : xplm_Menu_Unchecked);
 }
 
 /* ------------------------------------------------------------------------- */
@@ -426,6 +434,16 @@ static void menu_cb(void *mref, void *iref)
     else if (strcmp(id, "icon") == 0)    app_set_cloud_icon(!app_cloud_icon());
     else if (strcmp(id, "refresh") == 0) app_refresh_now();
     else if (strcmp(id, "panel") == 0)   gui_toggle();
+    else if (strcmp(id, "maps") == 0) {
+        g_maps = !g_maps;
+        push_dl_config();
+        Log(g_maps ? "weather maps ON (rendered each refresh)" : "weather maps OFF");
+        if (g_enabled && g_maps) g_force_refresh = 1;
+    }
+    else if (strcmp(id, "openmaps") == 0) {
+        Log("opening maps folder");
+        wx_open_path(g_maps_dir);
+    }
     else if (strcmp(id, "status") == 0) {
         char b[256];
         snprintf(b, sizeof(b),
@@ -454,9 +472,11 @@ PLUGIN_API int XPluginStart(char *outName, char *outSig, char *outDesc)
     g_mi_enable = XPLMAppendMenuItem(g_menu, "Enable injection", (void *)"enable", 0);
     g_mi_auto   = XPLMAppendMenuItem(g_menu, "Auto-refresh",     (void *)"auto",   0);
     g_mi_icon   = XPLMAppendMenuItem(g_menu, "Clouds from ICON (DWD)", (void *)"icon", 0);
-    XPLMAppendMenuItem(g_menu, "Refresh now",   (void *)"refresh", 0);
-    XPLMAppendMenuItem(g_menu, "Control panel", (void *)"panel",   0);
-    XPLMAppendMenuItem(g_menu, "Log status",    (void *)"status",  0);
+    XPLMAppendMenuItem(g_menu, "Refresh now",         (void *)"refresh",  0);
+    XPLMAppendMenuItem(g_menu, "Control panel",       (void *)"panel",    0);
+    g_mi_maps = XPLMAppendMenuItem(g_menu, "Render weather maps", (void *)"maps", 0);
+    XPLMAppendMenuItem(g_menu, "Open maps folder",    (void *)"openmaps", 0);
+    XPLMAppendMenuItem(g_menu, "Log status",          (void *)"status",   0);
 
     gui_create();
 

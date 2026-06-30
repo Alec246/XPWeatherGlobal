@@ -115,6 +115,7 @@ radius_factor=1.4
 jitter=0.4
 oversample=2
 cloud_smooth=1
+maps=0
 EOF
 
 # ---- 8. verify -------------------------------------------------------------

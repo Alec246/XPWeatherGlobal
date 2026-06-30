@@ -33,6 +33,19 @@ def _parse_grid(s: str):
         raise argparse.ArgumentTypeError("grid must look like WxH, e.g. 9x9")
 
 
+def _maybe_render_maps(args, fields, grid) -> None:
+    if not args.maps:
+        return
+    try:
+        from .maps import render_maps
+        lat1 = grid.lat0 + grid.dlat * (grid.grid_h - 1)
+        lon1 = grid.lon0 + grid.dlon * (grid.grid_w - 1)
+        render_maps(fields, grid.lat0, grid.lon0, lat1, lon1,
+                    args.lat, args.lon, args.maps)
+    except Exception as exc:  # noqa: BLE001  (maps are optional)
+        print(f"wxfetch: WARNING maps not rendered: {exc}", file=sys.stderr)
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="wxfetch", description=__doc__)
     ap.add_argument("--lat", type=float, required=True)
@@ -67,6 +80,9 @@ def main(argv=None) -> int:
     ap.add_argument("--cache-dir", default=None,
                     help="cache for ICON static files (coords/heights); "
                          "default: <out dir>/icon_cache")
+    ap.add_argument("--maps", default=None,
+                    help="also render color-coded overlay PNGs of every field to "
+                         "this directory (needs matplotlib)")
     ap.add_argument("--synthetic", action="store_true",
                     help="skip download; write an ISA test grid (offline testing)")
     ap.add_argument("--dump-json", default=None, help="also write a JSON debug dump")
@@ -95,6 +111,7 @@ def main(argv=None) -> int:
                 else:
                     grid = build_grid(fields, args.lat, args.lon, args.radius_nm, gw, gh)
                 apply_gfs_clouds_extras(grid, fields)
+                _maybe_render_maps(args, fields, grid)
                 write_grid(grid, args.out)
         else:
             # Imported here so --help / --synthetic work without GRIB libs installed.
@@ -120,6 +137,7 @@ def main(argv=None) -> int:
                     cache = args.cache_dir or os.path.join(
                         os.path.dirname(os.path.abspath(args.out)) or ".", "icon_cache")
                     apply_icon3d(grid, tmp, cache, step=args.step)
+                _maybe_render_maps(args, fields, grid)
                 write_grid(grid, args.out)
     except Exception as exc:  # noqa: BLE001
         print(f"wxfetch: ERROR {exc}", file=sys.stderr)
