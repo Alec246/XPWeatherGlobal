@@ -23,7 +23,3 @@ radius_factor=1.4        # per-report radius / spacing; >1 overlaps & blends
 jitter=0.4               # offset points off the lattice (fraction of a cell)
 oversample=2             # points per data cell per axis (2 = recommended; 1 lighter)
 cloud_smooth=1           # smoothing passes for cloud cover + base/top (fewer steps)
-
-# --- overlay maps (optional; needs matplotlib) ------------------------------
-maps=0                   # 1 = render color-coded overlay PNGs each refresh
-                         #     (Plugins > ECMWF Weather > Open maps folder)

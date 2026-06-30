@@ -108,10 +108,6 @@ static int run_sidecar(double lat, double lon, char *err, size_t errlen)
     win_append_quoted(cmd, sizeof(cmd), "--radius-nm"); win_append_quoted(cmd, sizeof(cmd), s_rad);
     win_append_quoted(cmd, sizeof(cmd), "--grid");      win_append_quoted(cmd, sizeof(cmd), s_grid);
     win_append_quoted(cmd, sizeof(cmd), "--out");       win_append_quoted(cmd, sizeof(cmd), g_cfg.out_path);
-    if (g_cfg.maps_dir[0]) {
-        win_append_quoted(cmd, sizeof(cmd), "--maps");
-        win_append_quoted(cmd, sizeof(cmd), g_cfg.maps_dir);
-    }
     if (g_cfg.model[0]) {
         win_append_quoted(cmd, sizeof(cmd), "--model");
         win_append_quoted(cmd, sizeof(cmd), g_cfg.model);
@@ -214,9 +210,6 @@ static int run_sidecar(double lat, double lon, char *err, size_t errlen)
     argv[a++] = (char *)"--radius-nm"; argv[a++] = s_rad;
     argv[a++] = (char *)"--grid";      argv[a++] = s_grid;
     argv[a++] = (char *)"--out";       argv[a++] = g_cfg.out_path;
-    if (g_cfg.maps_dir[0]) {
-        argv[a++] = (char *)"--maps"; argv[a++] = g_cfg.maps_dir;
-    }
     if (g_cfg.model[0]) {
         argv[a++] = (char *)"--model"; argv[a++] = g_cfg.model;
     }
@@ -333,30 +326,6 @@ wx_dl_status_t wx_dl_poll(char *msg, int msglen)
 #endif
     }
     return st;
-}
-
-void wx_open_path(const char *path)
-{
-    if (!path || !path[0]) return;
-#if IBM
-    char cmd[1200];
-    snprintf(cmd, sizeof(cmd), "explorer \"%s\"", path);
-    STARTUPINFOA si; ZeroMemory(&si, sizeof(si)); si.cb = sizeof(si);
-    PROCESS_INFORMATION pi; ZeroMemory(&pi, sizeof(pi));
-    if (CreateProcessA(NULL, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) {
-        CloseHandle(pi.hProcess); CloseHandle(pi.hThread);
-    }
-#else
-#if APL
-    const char *prog = "open";
-#else
-    const char *prog = "xdg-open";
-#endif
-    char *argv[] = { (char *)prog, (char *)path, NULL };
-    pid_t pid;
-    if (posix_spawnp(&pid, prog, NULL, NULL, argv, WX_ENVIRON) == 0)
-        waitpid(pid, NULL, 0);   /* the launcher returns immediately */
-#endif
 }
 
 void wx_dl_shutdown(void)

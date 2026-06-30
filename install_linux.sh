@@ -115,7 +115,6 @@ radius_factor=1.4
 jitter=0.4
 oversample=2
 cloud_smooth=1
-maps=0
 EOF
 
 # ---- 8. verify -------------------------------------------------------------
@@ -142,7 +141,7 @@ cat <<EOF
 $(say "Done.")
 Next:
   1. Launch X-Plane 12 (must be 12.1.0+), start a flight.
-  2. Plugins -> ECMWF Weather -> Enable injection  (or open Control panel).
+  2. Plugins -> ECMWF Weather -> Enable injection  (or open the Weather map).
   3. Watch:  tail -f "$XP/Log.txt" | grep ECMWFWx
 
 Re-run this script any time to rebuild and reinstall.

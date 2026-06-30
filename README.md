@@ -120,8 +120,8 @@ src/                 C plugin
   wxgrid.{c,h}         .wxgrid binary reader (format spec in the header)
   weather_apply.{c,h}  map a grid -> XPLMWeatherInfo_t and call the SDK
   downloader.{c,h}     cross-platform async spawn of the sidecar
-  app.h                controller interface shared by menu + GUI
-  gui.{c,h}            in-sim XPWidgets control panel
+  app.h                controller interface (menu + map window)
+  mapwin.{c,h}         in-sim real-time map window (Vulkan/Metal safe)
 tools/wxfetch/       Python sidecar (download + decode + write .wxgrid)
   download.py decode.py grid.py writer.py __main__.py
   tests/             grid-math unit tests + C round-trip test
@@ -190,45 +190,23 @@ In X-Plane: **Plugins → ECMWF Weather**
 - **Auto-refresh** — re-fetch every 30 min or after the aircraft moves ~120 NM.
 - **Clouds from ICON (DWD)** — toggle clouds between ECMWF and DWD ICON.
 - **Refresh now** — force a fetch/apply.
-- **Control panel** — open the in-sim GUI window (below).
+- **Weather map (in-sim)** — open the real-time map window (below).
 - **Log status** — write current state to `Log.txt`.
-
-### Control panel (GUI)
-
-**Plugins → ECMWF Weather → Control panel** opens a floating window (XPWidgets)
-with checkboxes for *Enable injection*, *Auto-refresh* and *Clouds from ICON*, a
-*Refresh now* button, and a live status readout (downloader state, grid loaded,
-last result). The window and the menu stay in sync — toggling one updates the
-other. Close it with its close box; reopen from the menu.
 
 ### In-sim weather map (real-time, Vulkan/Metal safe)
 
 **Plugins → ECMWF Weather → Weather map (in-sim)** opens a floating window that
-draws a **live colour-coded heatmap** of the applied grid, updated every frame.
-Click the field selector to switch overlay — cloud cover, cloud base/top, 2 m
-temperature/dewpoint, MSLP, precip, visibility, and wind/temperature at a chosen
-pressure level (`[-]`/`[+]`) — with the aircraft marked and a colour legend.
+draws a **live colour-coded heatmap** of the applied grid, updated every frame —
+the whole UI lives here. The top row has clickable **Inject / Auto / Refresh**
+controls; a field selector switches the overlay (cloud cover, cloud base/top,
+2 m temperature/dewpoint, MSLP, precip, visibility, and wind/temperature at a
+chosen pressure level via `[-]`/`[+]`); and the map shows lat/lon labels, the
+aircraft marker, a colour legend, and a **value-under-cursor readout**.
 
 It draws using only `XPLMDrawString` + `XPLMDrawTranslucentDarkBox`, the only
 primitives that work across **OpenGL, Vulkan and Metal**, so it renders on every
-XP12 backend (no OpenGL required). The look is a coloured-cell grid (text
-primitives), not a smooth raster — for publication-quality images use the PNG
-overlays below.
-
-### Weather overlay maps (high-quality PNG)
-
-**Plugins → ECMWF Weather → Render weather maps** makes the sidecar additionally
-render **color-coded overlay images** of every field in the covered area — low/
-mid/high cloud cover, cloud base/top, 2 m temperature & dewpoint, MSLP,
-visibility, precip rate, CAPE, and wind speed / temperature at several pressure
-levels — each as its own PNG with a color scale, lat/lon axes and the aircraft
-marker. **Open maps folder** opens them in your OS image viewer (second monitor
-friendly), and you pick whichever overlay you want.
-
-This runs out-of-process (matplotlib) rather than drawing inside the 3-D
-cockpit, because X-Plane 12's Vulkan/Metal renderer doesn't allow plugins to
-draw OpenGL heatmaps reliably in-sim. Needs `matplotlib` (`pip install
-matplotlib`); enable with `maps=1` in `wxweather.ini` or the menu toggle.
+XP12 backend with no OpenGL required. The look is a coloured-cell grid (text
+primitives); cell density equals the font cell and scales with window size.
 
 All activity is logged to `Log.txt` with the `ECMWFWx:` prefix.
 

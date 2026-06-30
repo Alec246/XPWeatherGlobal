@@ -121,6 +121,24 @@ static void draw_cb(XPLMWindowID win, void *refcon)
     text(1, 1, 1, l + 8, y, hdr);
     y -= ch + 4;
 
+    /* control row: Inject / Auto / Refresh (this window is the whole UI) */
+    {
+        int cx = l + 8;
+        char btn[32];
+        snprintf(btn, sizeof(btn), "[Inject:%s]", app_enabled() ? "ON" : "OFF");
+        text(app_enabled() ? 0.4f : 1.0f, app_enabled() ? 1.0f : 0.5f, 0.4f, cx, y, btn);
+        if (g_nhot < 40) g_hot[g_nhot++] = (hot_t){ cx, y - 2, cx + (int)strlen(btn) * cw, y + ch, -10 };
+        cx += (int)strlen(btn) * cw + cw;
+        snprintf(btn, sizeof(btn), "[Auto:%s]", app_auto() ? "ON" : "OFF");
+        text(0.8f, 0.8f, 1.0f, cx, y, btn);
+        if (g_nhot < 40) g_hot[g_nhot++] = (hot_t){ cx, y - 2, cx + (int)strlen(btn) * cw, y + ch, -11 };
+        cx += (int)strlen(btn) * cw + cw;
+        const char *rb = "[Refresh]";
+        text(1.0f, 0.9f, 0.5f, cx, y, rb);
+        if (g_nhot < 40) g_hot[g_nhot++] = (hot_t){ cx, y - 2, cx + (int)strlen(rb) * cw, y + ch, -12 };
+    }
+    y -= ch + 4;
+
     /* field selector row */
     int x = l + 8;
     for (int f = 0; f < MF_N; ++f) {
@@ -268,6 +286,9 @@ static int click_cb(XPLMWindowID win, int x, int y, XPLMMouseStatus s, void *ref
             if (h->action >= 0) g_field = h->action;
             else if (h->action == -1 && g_lvl > 0) g_lvl--;
             else if (h->action == -2 && g_lvl < WX_NUM_LEVELS - 1) g_lvl++;
+            else if (h->action == -10) app_set_enabled(!app_enabled());
+            else if (h->action == -11) app_set_auto(!app_auto());
+            else if (h->action == -12) app_refresh_now();
             break;
         }
     }

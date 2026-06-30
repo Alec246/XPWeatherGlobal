@@ -6,10 +6,8 @@
 # Linux you may also need the system package (e.g. `apt-get install libeccodes0`).
 #
 # ecmwf-opendata is only required for the alternate `--model ecmwf` source.
-# matplotlib is only required for the overlay maps feature (--maps).
 cfgrib>=0.9.10
 xarray>=2023.1.0
 numpy>=1.23
 eccodes>=1.5
 ecmwf-opendata>=0.3.3   # optional: only for --model ecmwf
-matplotlib>=3.5         # optional: only for --maps overlay images
