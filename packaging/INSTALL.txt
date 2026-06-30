@@ -1,0 +1,33 @@
+ECMWF / GFS Live Weather  -  X-Plane 12 plugin (Linux x86_64)
+=============================================================
+
+Requirements
+  - X-Plane 12.1.0 or newer (the weather-injection API needs it)
+  - Internet access to nomads.ncep.noaa.gov (GFS data)
+  - python3 + python3-venv, and the eccodes library:
+        sudo apt install python3 python3-venv libeccodes0 libeccodes-tools
+
+Install
+  1. Copy this whole "ECMWFWeather" folder into:
+        <X-Plane 12>/Resources/plugins/
+     so you end up with:
+        <X-Plane 12>/Resources/plugins/ECMWFWeather/64/lin.xpl
+  2. One-time setup (creates a Python env + config):
+        cd "<X-Plane 12>/Resources/plugins/ECMWFWeather"
+        bash setup.sh
+  3. Launch X-Plane 12. Open:
+        Plugins -> ECMWF Weather -> Weather map (in-sim)
+     Click [Inject] (top-left of the window). Watch it fetch and apply.
+
+Tuning (edit wxweather.ini, then re-enable the plugin or restart X-Plane)
+  area_radius_nm   coverage half-width (NM); bigger = more area, more cost
+  oversample       1 default; 2 = denser grid (smoother, heavier)
+  radius_factor    >1 overlaps reports for organic edges
+  jitter           de-squares cloud edges (fraction of a cell)
+  cloud_smooth     smoothing passes for cloud cover + base/top
+  model            gfs (default) or ecmwf
+
+Troubleshooting
+  - "sidecar exit 1" / no data: check  ECMWFWeather/wxfetch.log  for the error.
+  - cfgrib import error: install libeccodes0 (see Requirements), re-run setup.sh.
+  - Logs go to  <X-Plane 12>/Log.txt  (lines tagged ECMWFWx:).
