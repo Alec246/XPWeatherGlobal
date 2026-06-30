@@ -41,6 +41,7 @@ static int g_lvl   = 6;          /* index into the 13 profile levels */
 typedef struct { int x0, y0, x1, y1, action; } hot_t; /* action: 0..MF_N-1 field, -1 lvl-, -2 lvl+ */
 static hot_t g_hot[40];
 static int   g_nhot;
+static int   g_curx = -1, g_cury = -1;   /* last cursor pos over the window */
 
 /* ---- helpers ------------------------------------------------------------- */
 static void ramp(float t, float rgb[3])
@@ -147,9 +148,11 @@ static void draw_cb(XPLMWindowID win, void *refcon)
     }
 
     int legend_h = ch + 6;
+    int lonlab_h = ch + 2;            /* row of longitude labels under the map */
+    int gutter   = 6 * cw;            /* left margin for latitude labels        */
     int map_t = y;
-    int map_b = b + 8 + legend_h;
-    int map_l = l + 8;
+    int map_b = b + 8 + legend_h + lonlab_h;
+    int map_l = l + 8 + gutter;
     int map_r = r - 8;
 
     if (!grid || grid->n_points <= 0) {
@@ -157,6 +160,33 @@ static void draw_cb(XPLMWindowID win, void *refcon)
              "No weather grid yet - enable injection and Refresh.");
         return;
     }
+
+    float spanlat = grid->dlat * (grid->grid_h - 1);
+    float spanlon = grid->dlon * (grid->grid_w - 1);
+
+    /* value-under-cursor readout (second header line) */
+    if (g_curx >= map_l && g_curx <= map_r && g_cury >= map_b && g_cury <= map_t
+        && fabsf(spanlat) > 1e-6f && fabsf(spanlon) > 1e-6f) {
+        float fx = (float)(g_curx - map_l) / (float)(map_r - map_l);
+        float fy = (float)(g_cury - map_b) / (float)(map_t - map_b);
+        int gx = (int)lroundf(fx * (grid->grid_w - 1));
+        int gy = (int)lroundf(fy * (grid->grid_h - 1));
+        if (gx < 0) gx = 0;
+        if (gx >= grid->grid_w) gx = grid->grid_w - 1;
+        if (gy < 0) gy = 0;
+        if (gy >= grid->grid_h) gy = grid->grid_h - 1;
+        float v = field_value(&grid->points[gy * grid->grid_w + gx], g_field, g_lvl);
+        char rd[96];
+        if (wx_is_undef(v))
+            snprintf(rd, sizeof(rd), "Cursor %.2f,%.2f  %s: --",
+                     grid->lat0 + fy * spanlat, grid->lon0 + fx * spanlon, FNAME[g_field]);
+        else
+            snprintf(rd, sizeof(rd), "Cursor %.2f,%.2f  %s: %.1f %s",
+                     grid->lat0 + fy * spanlat, grid->lon0 + fx * spanlon,
+                     FNAME[g_field], v, FUNIT[g_field]);
+        text(0.7f, 1.0f, 1.0f, map_l, map_t - 2, rd);
+    }
+    map_t -= ch + 2;                  /* leave room for the readout line */
 
     /* min/max for the colour scale */
     float vmin = 1e30f, vmax = -1e30f;
@@ -167,6 +197,18 @@ static void draw_cb(XPLMWindowID win, void *refcon)
         if (v > vmax) vmax = v;
     }
     if (vmax <= vmin) vmax = vmin + 1.0f;
+
+    /* latitude labels (left gutter) + longitude labels (row below the map) */
+    for (int i = 0; i <= 4; ++i) {
+        float fy = i / 4.0f;
+        int ly = map_b + (int)(fy * (map_t - map_b));
+        char s[16]; snprintf(s, sizeof(s), "%5.1f", grid->lat0 + fy * spanlat);
+        text(0.7f, 0.7f, 0.7f, l + 6, ly - ch / 2, s);
+        float fx = i / 4.0f;
+        int lxp = map_l + (int)(fx * (map_r - map_l));
+        char s2[16]; snprintf(s2, sizeof(s2), "%.1f", grid->lon0 + fx * spanlon);
+        text(0.7f, 0.7f, 0.7f, lxp - 2 * cw, map_b - ch, s2);
+    }
 
     /* draw the heatmap cells (north up, east right) */
     int cols = (map_r - map_l) / cw;
@@ -189,8 +231,6 @@ static void draw_cb(XPLMWindowID win, void *refcon)
     /* aircraft marker */
     double aclat, aclon;
     app_aircraft(&aclat, &aclon);
-    float spanlat = grid->dlat * (grid->grid_h - 1);
-    float spanlon = grid->dlon * (grid->grid_w - 1);
     if (fabsf(spanlat) > 1e-6f && fabsf(spanlon) > 1e-6f) {
         float fy = (float)((aclat - grid->lat0) / spanlat);
         float fx = (float)((aclon - grid->lon0) / spanlon);
@@ -238,7 +278,7 @@ static void key_cb(XPLMWindowID w, char k, XPLMKeyFlags f, char vk, void *r, int
 { (void)w; (void)k; (void)f; (void)vk; (void)r; (void)lose; }
 
 static XPLMCursorStatus cursor_cb(XPLMWindowID w, int x, int y, void *r)
-{ (void)w; (void)x; (void)y; (void)r; return xplm_CursorDefault; }
+{ (void)w; (void)r; g_curx = x; g_cury = y; return xplm_CursorDefault; }
 
 static int wheel_cb(XPLMWindowID w, int x, int y, int wh, int clicks, void *r)
 { (void)w; (void)x; (void)y; (void)wh; (void)clicks; (void)r; return 1; }
