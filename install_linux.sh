@@ -110,10 +110,10 @@ python=$DEST/venv/bin/python3
 pkg_parent=$DEST/tools
 model=gfs
 grid_res_deg=0.25
-area_radius_nm=150
+area_radius_nm=250
 radius_factor=1.4
 jitter=0.4
-oversample=2
+oversample=1
 cloud_smooth=1
 EOF
 

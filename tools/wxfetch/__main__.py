@@ -48,7 +48,7 @@ def main(argv=None) -> int:
     ap.add_argument("--jitter", type=float, default=0.4,
                     help="offset sample points up to this fraction of a cell off "
                          "the lattice for organic (non-square) cloud edges; 0 = off")
-    ap.add_argument("--oversample", type=int, default=2,
+    ap.add_argument("--oversample", type=int, default=1,
                     help="sample this many points per data cell per axis "
                          "(finer gradients, more points)")
     ap.add_argument("--cloud-smooth", type=int, default=1,

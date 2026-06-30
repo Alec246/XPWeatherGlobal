@@ -38,12 +38,12 @@
 /* Configuration / state                                                     */
 /* ------------------------------------------------------------------------- */
 
-#define WX_AREA_RADIUS_NM   150.0f   /* half-extent of the fetched area        */
+#define WX_AREA_RADIUS_NM   250.0f   /* half-extent of the fetched area        */
 #define WX_RES_DEG          0.25f    /* native ECMWF open-data resolution      */
 #define WX_GRID_N           9        /* fallback fixed grid (if res disabled)  */
 #define WX_MAX_N            64       /* cap on points per axis                  */
-#define WX_REFRESH_SECS     1800.0f  /* auto-refresh cadence                   */
-#define WX_MOVE_REFRESH_NM  120.0f   /* re-fetch after moving this far         */
+#define WX_REFRESH_SECS     1800.0f  /* auto-refresh cadence (time fallback)    */
+#define WX_LEAD_FRAC        0.35f    /* lead the box this fraction of radius    */
 #define WX_LOOP_SECS        5.0f     /* flight-loop tick                       */
 
 static XPLMFlightLoopID g_loop = NULL;
@@ -52,6 +52,8 @@ static int              g_menu_container = -1;
 
 static XPLMDataRef      g_lat_ref = NULL;
 static XPLMDataRef      g_lon_ref = NULL;
+static XPLMDataRef      g_gs_ref  = NULL;   /* groundspeed m/s         */
+static XPLMDataRef      g_trk_ref = NULL;   /* ground track deg (hpath) */
 
 static int   g_enabled       = 0;   /* injection on?                          */
 static int   g_auto          = 1;   /* auto-refresh on?                       */
@@ -75,11 +77,11 @@ static float g_radius_factor = 1.4f;   /* per-point effect radius / spacing;
                                           >1 overlaps reports so X-Plane blends
                                           them into organic (non-square) edges */
 static float g_jitter       = 0.4f;    /* sample-point jitter (fraction of cell)  */
-static int   g_oversample   = 2;       /* sample points per data cell per axis     */
+static int   g_oversample   = 1;       /* sample points per data cell per axis     */
 static int   g_cloud_smooth = 1;       /* GFS cloud-field smoothing passes         */
 
 static float  g_last_req_time = -1e9f;
-static double g_last_req_lat = 0, g_last_req_lon = 0;
+static double g_last_ac_lat = 0, g_last_ac_lon = 0;  /* aircraft pos at last fetch */
 static int    g_pending_apply = 0;  /* a fresh file is waiting to be applied   */
 static char   g_last_status[160] = "idle";  /* last apply/error summary        */
 
@@ -274,13 +276,35 @@ static void log_sidecar_tail(void)
     Log("---- end wxfetch.log ----");
 }
 
-static void kick_download(double lat, double lon, const char *why)
+/* Great-circle destination from (lat,lon) along bearing for dist_nm. */
+static void project_ahead(double lat, double lon, double brng_deg, double dist_nm,
+                          double *olat, double *olon)
 {
-    if (wx_dl_request(lat, lon) == 0) {
+    const double R = 3440.065;
+    double d = dist_nm / R, br = brng_deg * M_PI / 180.0;
+    double la = lat * M_PI / 180.0, lo = lon * M_PI / 180.0;
+    double la2 = asin(sin(la) * cos(d) + cos(la) * sin(d) * cos(br));
+    double lo2 = lo + atan2(sin(br) * sin(d) * cos(la), cos(d) - sin(la) * sin(la2));
+    *olat = la2 * 180.0 / M_PI;
+    *olon = fmod(lo2 * 180.0 / M_PI + 540.0, 360.0) - 180.0;  /* normalise */
+}
+
+/* Fetch centred ahead of the aircraft along its ground track so most of the
+ * coverage is in front of you (less chance of flying off the trailing edge). */
+static void kick_download(double aclat, double aclon, const char *why)
+{
+    double clat = aclat, clon = aclon;
+    float gs_ms = g_gs_ref ? XPLMGetDataf(g_gs_ref) : 0.0f;
+    if (gs_ms * 1.94384f > 40.0f && g_trk_ref) {      /* moving > 40 kt */
+        double trk = XPLMGetDataf(g_trk_ref);
+        project_ahead(aclat, aclon, trk, g_area_radius * WX_LEAD_FRAC, &clat, &clon);
+    }
+    if (wx_dl_request(clat, clon) == 0) {
         g_last_req_time = XPLMGetElapsedTime();
-        g_last_req_lat = lat; g_last_req_lon = lon;
+        g_last_ac_lat = aclat; g_last_ac_lon = aclon;
         char b[256];
-        snprintf(b, sizeof(b), "fetching ECMWF for %.3f,%.3f (%s)", lat, lon, why);
+        snprintf(b, sizeof(b), "fetching for %.3f,%.3f (center %.3f,%.3f, %s)",
+                 aclat, aclon, clat, clon, why);
         Log(b);
     }
 }
@@ -325,9 +349,10 @@ static float loop_cb(float a, float b, int c, void *r)
         g_first_apply = 1;             /* manual refresh snaps immediately */
         kick_download(lat, lon, "manual");
     } else if (g_auto) {
+        float move_thresh = fmaxf(60.0f, g_area_radius * 0.4f); /* recenter well before the edge */
         int never = (g_last_req_time < -1e8f);
         int stale = (now - g_last_req_time) > WX_REFRESH_SECS;
-        int moved = dist_nm(lat, lon, g_last_req_lat, g_last_req_lon) > WX_MOVE_REFRESH_NM;
+        int moved = dist_nm(lat, lon, g_last_ac_lat, g_last_ac_lon) > move_thresh;
         if (never || stale || moved)
             kick_download(lat, lon, never ? "initial" : (moved ? "moved" : "stale"));
     }
@@ -483,6 +508,8 @@ PLUGIN_API int XPluginEnable(void)
 {
     g_lat_ref = XPLMFindDataRef("sim/flightmodel/position/latitude");
     g_lon_ref = XPLMFindDataRef("sim/flightmodel/position/longitude");
+    g_gs_ref  = XPLMFindDataRef("sim/flightmodel/position/groundspeed");
+    g_trk_ref = XPLMFindDataRef("sim/flightmodel/position/hpath");
 
     configure_paths();
     refresh_menu_checks();

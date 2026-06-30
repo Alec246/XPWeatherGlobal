@@ -92,15 +92,18 @@ bandwidth-heavy). These are secondary to the default GFS path.
 
 ## Coverage & resolution
 
-The plugin fetches a box centred on the aircraft and recenters it as you fly
-(every 30 min, or after moving ~120 NM). Defaults (tunable in `wxweather.ini`):
+The plugin fetches a box that **leads ahead of the aircraft along your ground
+track** (so most coverage is in front of you) and recenters as you fly — after
+~100 NM of travel (≈ 0.4 × radius) or every 30 min. This avoids flying off the
+trailing edge into a "wall" of un-injected weather. Defaults (tunable in
+`wxweather.ini`):
 
-- **Area**: `area_radius_nm=150` → a ~300 × 300 NM box.
-- **Horizontal resolution**: `grid_res_deg=0.25` → samples at ECMWF's **native
-  0.25° grid**, snapped to the data lattice (one X-Plane report per GRIB cell,
-  no interpolation loss). At ~47° N that's roughly a 30 × 21 ≈ **630-point**
-  grid; the count scales with area and latitude and is capped at 64 per axis.
-  Set `grid_res_deg=0` to fall back to a fixed N×N grid.
+- **Area**: `area_radius_nm=250` → a ~500 × 500 NM box, centred ~35 % of the
+  radius ahead of you (≈ 325 NM of coverage in front, ~175 NM behind).
+- **Horizontal resolution**: `grid_res_deg=0.25` with `oversample=1` → samples
+  at ECMWF/GFS's **native 0.25° grid**. At ~47° N that's roughly **1,500–1,800
+  points**; raise `oversample` to 2 for denser sampling at higher cost. Set
+  `grid_res_deg=0` to fall back to a fixed N×N grid.
 - **Vertical**: surface → 70,000 ft, with 13 wind + 13 temperature + 13
   dewpoint layers and 3 cloud layers per point.
 - **Airports**: up to 64 inside the box get station weather (QNH).
@@ -170,10 +173,10 @@ Manual steps below if you prefer.
    pkg_parent=/full/path/to/ECMWFWeather/tools
    model=gfs              # gfs (default, single source) or ecmwf
    grid_res_deg=0.25      # native resolution; 0 = legacy fixed grid
-   area_radius_nm=150     # half-width of the covered box around the aircraft
+   area_radius_nm=250     # half-width of the covered box around the aircraft (leads ahead)
    radius_factor=1.4      # per-report radius / spacing; >1 overlaps for organic edges
    jitter=0.4             # offset points off the lattice (fraction of a cell)
-   oversample=2           # points per data cell per axis (2 = recommended; ~2400 pts)
+   oversample=1           # points per data cell per axis (1 = recommended; 2 = denser)
    cloud_smooth=1         # smoothing passes for cloud cover + base/top (fewer steps)
    # cloud_source=icon    # only used when model=ecmwf
    ```
@@ -187,7 +190,7 @@ Manual steps below if you prefer.
 
 In X-Plane: **Plugins → ECMWF Weather**
 - **Enable injection** — turns the system on and triggers an immediate fetch.
-- **Auto-refresh** — re-fetch every 30 min or after the aircraft moves ~120 NM.
+- **Auto-refresh** — recenters ahead of you (after ~100 NM of travel or 30 min).
 - **Clouds from ICON (DWD)** — toggle clouds between ECMWF and DWD ICON.
 - **Refresh now** — force a fetch/apply.
 - **Weather map (in-sim)** — open the real-time map window (below).
