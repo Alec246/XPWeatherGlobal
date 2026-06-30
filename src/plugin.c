@@ -33,6 +33,7 @@
 #include "downloader.h"
 #include "app.h"
 #include "gui.h"
+#include "mapwin.h"
 
 /* ------------------------------------------------------------------------- */
 /* Configuration / state                                                     */
@@ -364,6 +365,14 @@ static void refresh_menu_checks(void)
 /* Controller (app.h) - shared by the menu and the GUI panel                  */
 /* ------------------------------------------------------------------------- */
 
+const wx_grid_t *app_grid(void) { return g_have_grid ? &g_grid : NULL; }
+
+void app_aircraft(double *lat, double *lon)
+{
+    if (lat) *lat = g_lat_ref ? XPLMGetDatad(g_lat_ref) : 0.0;
+    if (lon) *lon = g_lon_ref ? XPLMGetDatad(g_lon_ref) : 0.0;
+}
+
 int app_enabled(void) { return g_enabled; }
 int app_auto(void)    { return g_auto; }
 int app_cloud_icon(void) { return strcmp(g_cloud_source, "ecmwf") != 0; }
@@ -434,6 +443,7 @@ static void menu_cb(void *mref, void *iref)
     else if (strcmp(id, "icon") == 0)    app_set_cloud_icon(!app_cloud_icon());
     else if (strcmp(id, "refresh") == 0) app_refresh_now();
     else if (strcmp(id, "panel") == 0)   gui_toggle();
+    else if (strcmp(id, "map") == 0)     mapwin_toggle();
     else if (strcmp(id, "maps") == 0) {
         g_maps = !g_maps;
         push_dl_config();
@@ -474,11 +484,13 @@ PLUGIN_API int XPluginStart(char *outName, char *outSig, char *outDesc)
     g_mi_icon   = XPLMAppendMenuItem(g_menu, "Clouds from ICON (DWD)", (void *)"icon", 0);
     XPLMAppendMenuItem(g_menu, "Refresh now",         (void *)"refresh",  0);
     XPLMAppendMenuItem(g_menu, "Control panel",       (void *)"panel",    0);
+    XPLMAppendMenuItem(g_menu, "Weather map (in-sim)", (void *)"map",     0);
     g_mi_maps = XPLMAppendMenuItem(g_menu, "Render weather maps", (void *)"maps", 0);
     XPLMAppendMenuItem(g_menu, "Open maps folder",    (void *)"openmaps", 0);
     XPLMAppendMenuItem(g_menu, "Log status",          (void *)"status",   0);
 
     gui_create();
+    mapwin_create();
 
     Log("XPluginStart");
     return 1;
@@ -487,6 +499,7 @@ PLUGIN_API int XPluginStart(char *outName, char *outSig, char *outDesc)
 PLUGIN_API void XPluginStop(void)
 {
     gui_destroy();
+    mapwin_destroy();
     if (g_menu) { XPLMDestroyMenu(g_menu); g_menu = NULL; }
     wx_dl_shutdown();
     if (g_have_grid) { wxgrid_free(&g_grid); g_have_grid = 0; }

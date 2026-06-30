@@ -11,9 +11,17 @@
 #ifndef APP_H
 #define APP_H
 
+#include "wxgrid.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+/* The most recently applied weather grid, or NULL if none is loaded. */
+const wx_grid_t *app_grid(void);
+
+/* Current aircraft position (degrees). */
+void app_aircraft(double *lat, double *lon);
 
 int  app_enabled(void);
 void app_set_enabled(int on);

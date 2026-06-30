@@ -201,7 +201,21 @@ with checkboxes for *Enable injection*, *Auto-refresh* and *Clouds from ICON*, a
 last result). The window and the menu stay in sync — toggling one updates the
 other. Close it with its close box; reopen from the menu.
 
-### Weather overlay maps
+### In-sim weather map (real-time, Vulkan/Metal safe)
+
+**Plugins → ECMWF Weather → Weather map (in-sim)** opens a floating window that
+draws a **live colour-coded heatmap** of the applied grid, updated every frame.
+Click the field selector to switch overlay — cloud cover, cloud base/top, 2 m
+temperature/dewpoint, MSLP, precip, visibility, and wind/temperature at a chosen
+pressure level (`[-]`/`[+]`) — with the aircraft marked and a colour legend.
+
+It draws using only `XPLMDrawString` + `XPLMDrawTranslucentDarkBox`, the only
+primitives that work across **OpenGL, Vulkan and Metal**, so it renders on every
+XP12 backend (no OpenGL required). The look is a coloured-cell grid (text
+primitives), not a smooth raster — for publication-quality images use the PNG
+overlays below.
+
+### Weather overlay maps (high-quality PNG)
 
 **Plugins → ECMWF Weather → Render weather maps** makes the sidecar additionally
 render **color-coded overlay images** of every field in the covered area — low/
