@@ -43,12 +43,12 @@ def main(argv=None) -> int:
     ap.add_argument("--res-deg", type=float, default=0.0,
                     help="sample at this native resolution in degrees "
                          "(e.g. 0.25 for ECMWF open data); 0 = use --grid")
-    ap.add_argument("--max-n", type=int, default=64,
+    ap.add_argument("--max-n", type=int, default=128,
                     help="cap on grid points per axis when --res-deg is set")
     ap.add_argument("--jitter", type=float, default=0.4,
                     help="offset sample points up to this fraction of a cell off "
                          "the lattice for organic (non-square) cloud edges; 0 = off")
-    ap.add_argument("--oversample", type=int, default=1,
+    ap.add_argument("--oversample", type=int, default=2,
                     help="sample this many points per data cell per axis "
                          "(finer gradients, more points)")
     ap.add_argument("--cloud-smooth", type=int, default=1,

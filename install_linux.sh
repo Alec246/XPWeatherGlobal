@@ -113,7 +113,7 @@ grid_res_deg=0.25
 area_radius_nm=150
 radius_factor=1.4
 jitter=0.4
-oversample=1
+oversample=2
 cloud_smooth=1
 EOF
 

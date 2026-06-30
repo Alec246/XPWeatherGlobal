@@ -75,7 +75,7 @@ static float g_radius_factor = 1.4f;   /* per-point effect radius / spacing;
                                           >1 overlaps reports so X-Plane blends
                                           them into organic (non-square) edges */
 static float g_jitter       = 0.4f;    /* sample-point jitter (fraction of cell)  */
-static int   g_oversample   = 1;       /* sample points per data cell per axis     */
+static int   g_oversample   = 2;       /* sample points per data cell per axis     */
 static int   g_cloud_smooth = 1;       /* GFS cloud-field smoothing passes         */
 
 static float  g_last_req_time = -1e9f;

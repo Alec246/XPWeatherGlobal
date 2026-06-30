@@ -173,7 +173,7 @@ Manual steps below if you prefer.
    area_radius_nm=150     # half-width of the covered box around the aircraft
    radius_factor=1.4      # per-report radius / spacing; >1 overlaps for organic edges
    jitter=0.4             # offset points off the lattice (fraction of a cell)
-   oversample=1           # points per data cell per axis (raise for finer detail)
+   oversample=2           # points per data cell per axis (2 = recommended; ~2400 pts)
    cloud_smooth=1         # smoothing passes for cloud cover + base/top (fewer steps)
    # cloud_source=icon    # only used when model=ecmwf
    ```

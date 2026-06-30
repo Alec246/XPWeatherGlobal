@@ -21,5 +21,5 @@ area_radius_nm=150       # half-width of the box around the aircraft (~300 NM bo
 # --- organic, realistic cloud edges ----------------------------------------
 radius_factor=1.4        # per-report radius / spacing; >1 overlaps & blends
 jitter=0.4               # offset points off the lattice (fraction of a cell)
-oversample=1             # points per data cell per axis (raise for finer detail)
+oversample=2             # points per data cell per axis (2 = recommended; 1 lighter)
 cloud_smooth=1           # smoothing passes for cloud cover + base/top (fewer steps)
